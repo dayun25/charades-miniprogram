@@ -1,0 +1,79 @@
+<view class="game-root phase-{{phase}} feedback-{{feedbackType}}">
+  <!-- 阶段 1：横屏举头顶准备态 -->
+  <view wx:if="{{phase === 'ready'}}" class="ready-stage" bindtap="onStartCountdown">
+    <view class="ready-top">
+      <view class="ghost-btn" catchtap="onExitGame">← 返回</view>
+      <view class="deck-pill">{{deckTitle}} · {{duration}}秒</view>
+    </view>
+
+    <view class="ready-center">
+      <text class="ready-title">请将手机横屏举至额头</text>
+      <text class="ready-sub">屏幕朝向队友 · {{controlMode === 'tilt' ? '前倾低头答对，后仰抬头跳过（也可直接点屏）' : '当前为纯触屏模式：左侧跳过，右侧答对'}}</text>
+      <view wx:if="{{controlMode === 'tilt'}}" class="upright-pill {{isUpright ? 'upright-ok' : ''}}">
+        {{isUpright ? '✓ 姿态已竖直，点击屏幕开玩' : '请将手机竖直正对队友'}}
+      </view>
+      <view class="start-cta">点击屏幕开始 3 秒倒计时</view>
+    </view>
+  </view>
+
+  <!-- 阶段 2：3-2-1 倒计时态 -->
+  <view wx:elif="{{phase === 'countdown'}}" class="countdown-stage">
+    <text class="countdown-tip">准备好，马上出题！</text>
+    <text class="countdown-num">{{countdownValue}}</text>
+    <text class="countdown-deck">{{deckTitle}}</text>
+  </view>
+
+  <!-- 阶段 3：游戏中 & 反馈遮罩 -->
+  <view wx:else class="play-stage">
+    <!-- 左右触屏热区（纯触屏模式主用，体感模式作为随时可用的兜底） -->
+    <view wx:if="{{!feedbackType && phase === 'playing'}}" class="touch-layer">
+      <view class="touch-half touch-left" bindtap="onTouchSkip"></view>
+      <view class="touch-half touch-right" bindtap="onTouchCorrect"></view>
+    </view>
+
+    <!-- 顶部 HUD（暂停按钮放在左侧，避开微信右上角胶囊） -->
+    <view class="hud-top">
+      <view class="hud-left">
+        <view class="pause-chip" catchtap="onPause">❚❚ 暂停</view>
+        <view class="score-chip">{{deckTitle}} · 答对 {{correctCount}}</view>
+      </view>
+      <view class="timer-pill {{timeLeft <= 10 ? 'timer-urgent' : ''}}">{{timeLeft}}s</view>
+      <view class="hud-spacer"></view>
+    </view>
+
+    <!-- 中央词卡 / 反馈提示 -->
+    <view class="word-stage">
+      <block wx:if="{{feedbackType === 'correct'}}">
+        <text class="feedback-big">答对！</text>
+        <text class="feedback-sub">{{waitingReturn ? '请将手机回正出下一题' : '+1 分'}}</text>
+      </block>
+      <block wx:elif="{{feedbackType === 'skip'}}">
+        <text class="feedback-big">跳过</text>
+        <text class="feedback-sub">{{waitingReturn ? '请将手机回正出下一题' : '马上切下一题'}}</text>
+      </block>
+      <block wx:else>
+        <text class="word-main" style="font-size: {{wordFontSizeVh}}vh;">{{currentWord}}</text>
+      </block>
+    </view>
+
+    <!-- 底部极简操作提示 -->
+    <view class="hud-bottom">
+      <text class="bottom-hint">◀ 点左侧跳过</text>
+      <text class="bottom-status">{{controlMode === 'tilt' ? (waitingReturn ? '请回正手机…' : '前倾答对 · 后仰跳过') : '纯触屏模式'}}</text>
+      <text class="bottom-hint">点右侧答对 ▶</text>
+    </view>
+
+    <!-- 暂停遮罩弹窗 -->
+    <view wx:if="{{phase === 'paused'}}" class="pause-mask" catchtap="noop">
+      <view class="pause-card">
+        <text class="pause-title">游戏已暂停</text>
+        <text class="pause-meta">剩余 {{timeLeft}} 秒 · 已答对 {{correctCount}} 题</text>
+        <view class="pause-btns">
+          <view class="p-btn p-btn-green" bindtap="onResume">继续游戏</view>
+          <view class="p-btn p-btn-yellow" bindtap="onRestart">重开本局</view>
+          <view class="p-btn p-btn-light" bindtap="onFinishEarly">结束结算</view>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

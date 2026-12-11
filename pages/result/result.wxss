@@ -1,0 +1,179 @@
+.result-page {
+  padding: 20rpx 28rpx 56rpx;
+}
+
+.score-hero {
+  background-color: #FFD233;
+  border: 4rpx solid #1A1A2E;
+  border-radius: 32rpx;
+  box-shadow: 0 10rpx 0 #1A1A2E;
+  padding: 34rpx 28rpx 30rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 32rpx;
+}
+
+.badge-pill {
+  background-color: #1A1A2E;
+  color: #FFD233;
+  font-size: 24rpx;
+  font-weight: 900;
+  padding: 8rpx 26rpx;
+  border-radius: 999rpx;
+  margin-bottom: 14rpx;
+}
+
+.score-big {
+  font-size: 112rpx;
+  font-weight: 900;
+  line-height: 1;
+  color: #1A1A2E;
+}
+
+.score-unit {
+  font-size: 24rpx;
+  font-weight: 800;
+  color: #3F3F52;
+  margin-top: 4rpx;
+}
+
+.score-meta {
+  margin-top: 16rpx;
+  font-size: 24rpx;
+  font-weight: 800;
+  color: #1A1A2E;
+}
+
+.badge-desc {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: rgba(26, 26, 46, 0.78);
+}
+
+.review-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 6rpx 16rpx;
+}
+
+.review-title {
+  font-size: 30rpx;
+  font-weight: 900;
+}
+
+.review-tip {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #5C5E74;
+}
+
+.empty-records {
+  padding: 44rpx 32rpx;
+  text-align: center;
+  margin-bottom: 32rpx;
+}
+
+.empty-text {
+  font-size: 26rpx;
+  color: #5C5E74;
+  font-weight: 700;
+}
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  margin-bottom: 36rpx;
+}
+
+.review-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx 24rpx;
+  background-color: #FFFFFF;
+  border: 4rpx solid #1A1A2E;
+  border-radius: 22rpx;
+  box-shadow: 0 5rpx 0 #1A1A2E;
+  transition: transform 0.08s ease;
+}
+
+.row-hover {
+  transform: scale(0.985);
+}
+
+.row-left {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.row-num {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 12rpx;
+  background-color: #FFFBF0;
+  border: 2rpx solid #1A1A2E;
+  font-size: 22rpx;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.row-word {
+  font-size: 30rpx;
+  font-weight: 900;
+  color: #1A1A2E;
+}
+
+.status-tag {
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  border: 3rpx solid #1A1A2E;
+  font-size: 22rpx;
+  font-weight: 900;
+}
+
+.tag-ok {
+  background-color: #5EEAD4;
+  color: #1A1A2E;
+}
+
+.tag-skip {
+  background-color: #FFD8B8;
+  color: #9A3412;
+}
+
+.actions-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.action-row {
+  display: flex;
+  gap: 16rpx;
+}
+
+.btn-back {
+  flex: 1;
+  height: 92rpx;
+  font-size: 28rpx;
+}
+
+.btn-again {
+  flex: 1.5;
+  height: 92rpx;
+  font-size: 28rpx;
+}
+
+.btn-share {
+  width: 100%;
+  height: 88rpx;
+  font-size: 28rpx;
+}
