@@ -25,7 +25,7 @@
             mode="aspectFill"
           />
           <text v-else class="mini-top-ico">👤</text>
-          <text class="mini-top-txt">{{ hasBoundSeat ? '名片' : '认领' }}</text>
+          <text class="mini-top-txt">名片</text>
         </view>
         <view
           v-if="session && session.syncMode !== 'local' && session.roomCode"
@@ -41,7 +41,7 @@
       </view>
     </view>
 
-    <!-- 2 人大屏对决布局（仅保留 + 加分，支持微信头像） -->
+    <!-- 2 人大屏对决布局（给别人分 = 自己扣分，不能给自己加） -->
     <view v-if="standings.length === 2" class="duel-wrap">
       <view
         v-for="item in standings"
@@ -59,6 +59,7 @@
             />
             <text v-if="item.isLeader" class="crown">👑</text>
             <text class="duel-name">{{ item.player.name }}</text>
+            <text v-if="item.player.id === myPlayerId" class="self-tag">我</text>
           </view>
           <text class="duel-edit">头像/改名 ✎</text>
         </view>
@@ -68,34 +69,38 @@
             {{ formatScoreNumber(item.score) }}
           </text>
           <view
+            v-if="item.player.id !== myPlayerId"
             class="big-step-btn big-step-plus"
             hover-class="ink-btn-hover"
-            @tap="onQuickDelta(item.player.id, firstStep)"
+            @tap="onGiveScore(item.player.id, firstStep)"
           >
-            +{{ firstStep }}
+            给+{{ firstStep }}
           </view>
+          <view v-else class="self-duel-badge">我的席位</view>
         </view>
 
-        <view class="duel-steps">
+        <view v-if="item.player.id !== myPlayerId" class="duel-steps">
           <view
             v-for="step in quickSteps"
             :key="`p_${step}`"
             class="step-pill step-pill-plus"
             hover-class="ink-btn-hover"
-            @tap="onQuickDelta(item.player.id, step)"
+            @tap="onGiveScore(item.player.id, step)"
           >
-            +{{ step }}
+            给 +{{ step }}
           </view>
         </view>
+        <view v-else class="self-duel-tip">不能给自己加分 · 点对方卡片把分给对方</view>
       </view>
     </view>
 
-    <!-- 不限人数通用卡片网格布局（仅保留 + 加分，展示微信头像） -->
+    <!-- 不限人数通用卡片网格布局（给别人分 = 自己扣分，不能给自己加） -->
     <view v-else class="multi-grid">
       <view
         v-for="item in standings"
         :key="item.player.id"
         class="ink-box player-card"
+        :class="{ 'player-card-self': item.player.id === myPlayerId }"
       >
         <view class="p-bar" :style="{ backgroundColor: item.player.color }"></view>
         <view class="p-body" @tap="openPlayerModal(item.player.id)">
@@ -109,6 +114,7 @@
               />
               <text v-if="item.isLeader" class="crown-sm">👑</text>
               <text class="p-name">{{ item.player.name }}</text>
+              <text v-if="item.player.id === myPlayerId" class="self-tag-sm">我</text>
             </view>
             <text
               class="p-delta tabular-nums"
@@ -121,11 +127,15 @@
         </view>
         <view class="p-quick">
           <view
+            v-if="item.player.id !== myPlayerId"
             class="pq-btn pq-plus-only"
             hover-class="ink-btn-hover"
-            @tap="onQuickDelta(item.player.id, firstStep)"
+            @tap="onGiveScore(item.player.id, firstStep)"
           >
-            +{{ firstStep }}
+            给 +{{ firstStep }}
+          </view>
+          <view v-else class="pq-btn pq-self-bar" @tap="openPlayerModal(item.player.id)">
+            我的席位
           </view>
         </view>
       </view>
@@ -228,28 +238,36 @@
           <view class="close-x" @tap="activePlayerId = ''">✕</view>
         </view>
 
-        <view class="step-grid">
-          <view
-            v-for="s in quickSteps"
-            :key="`pp_${s}`"
-            class="ink-btn step-item step-pos"
-            hover-class="ink-btn-hover"
-            @tap="onPlayerQuickStep(s)"
-          >
-            +{{ s }}
+        <block v-if="activePlayer.id !== myPlayerId">
+          <text class="give-hint">
+            给 {{ activePlayer.name }} 分（自动从「{{ myPlayer?.name || '我' }}」扣除同等分数）
+          </text>
+          <view class="step-grid">
+            <view
+              v-for="s in quickSteps"
+              :key="`pp_${s}`"
+              class="ink-btn step-item step-pos"
+              hover-class="ink-btn-hover"
+              @tap="onPlayerQuickGive(s)"
+            >
+              给 +{{ s }}
+            </view>
           </view>
-        </view>
 
-        <view class="custom-delta-row">
-          <input
-            v-model="customDeltaInput"
-            class="delta-input"
-            type="digit"
-            placeholder="输入加分数值（如 15）"
-          />
-          <view class="ink-btn ink-btn-primary delta-act-wide" hover-class="ink-btn-hover" @tap="onSubmitCustomDelta">
-            + 加分
+          <view class="custom-delta-row">
+            <input
+              v-model="customDeltaInput"
+              class="delta-input"
+              type="digit"
+              placeholder="输入给对方多少分（如 15）"
+            />
+            <view class="ink-btn ink-btn-primary delta-act-wide" hover-class="ink-btn-hover" @tap="onSubmitCustomGive">
+              给分
+            </view>
           </view>
+        </block>
+        <view v-else class="self-modal-tip">
+          这是你自己的席位，不能给自己加分。请点其他好友卡片把分给对方。
         </view>
 
         <view class="rename-row">
@@ -658,7 +676,7 @@
           <view class="close-x" @tap="showWechatClaim = false">✕</view>
         </view>
         <text class="room-tip">
-          点击头像和昵称框即可一键获取你的微信信息，认领已有席位或作为新玩家加入本局，同步展示给全桌好友。
+          点击头像和昵称框即可一键获取你的微信信息，进入房间后浏览器会自动记住你，下次进入无需重填。
         </text>
 
         <view class="claim-profile-row">
@@ -692,7 +710,7 @@
           <view class="close-x" @tap="showWechatClaim = false">✕</view>
         </view>
         <text class="room-tip">
-          点击头像可随机换萌趣图标，输入你的昵称即可落座加入本局，实时同步给全桌好友。
+          点击头像可随机换萌趣图标，输入你的昵称即可加入本局；同一浏览器重复进入会自动识别你是谁。
         </text>
 
         <view class="claim-profile-row">
@@ -714,33 +732,14 @@
             @blur="onClaimNicknameBlur"
             @confirm="onClaimNicknameBlur"
           />
+          <view class="reroll-btn" hover-class="ink-btn-hover" @tap="onRerollClaimProfile">
+            🎲 换
+          </view>
         </view>
         <!-- #endif -->
 
-        <view class="tf-section">
-          <text class="tf-label">选择你要认领的玩家位置（不选则新增为新玩家）</text>
-          <view class="tf-chips">
-            <view
-              class="tf-chip"
-              :class="{ 'tf-chip-win': claimTargetId === '' }"
-              @tap="claimTargetId = ''"
-            >
-              + 作为新玩家加入
-            </view>
-            <view
-              v-for="s in standings"
-              :key="`claim_${s.player.id}`"
-              class="tf-chip"
-              :class="{ 'tf-chip-win': claimTargetId === s.player.id }"
-              @tap="claimTargetId = s.player.id"
-            >
-              认领：{{ s.player.name }}
-            </view>
-          </view>
-        </view>
-
         <view class="ink-btn ink-btn-primary tf-submit" hover-class="ink-btn-hover" @tap="onSubmitWechatClaim">
-          确认同步到计分板
+          {{ myPlayerId ? '保存我的名片' : '进入计分板' }}
         </view>
       </view>
     </view>
@@ -752,7 +751,7 @@ import { computed, ref } from 'vue';
 import { onHide, onLoad, onShareAppMessage, onShow, onUnload } from '@dcloudio/uni-app';
 import { useAppStore } from '@/shared/stores/app';
 import { triggerVibrate } from '@/shared/utils/audio';
-import { nextPresetAvatarUri } from '@/shared/utils/avatars';
+import { generateRandomWebProfile, nextPresetAvatarUri } from '@/shared/utils/avatars';
 import { shareTextNative } from '@/shared/utils/platform';
 import { processWechatAvatar } from '@/shared/utils/wechatProfile';
 import {
@@ -760,7 +759,7 @@ import {
   formatScoreNumber,
   formatSignedScore
 } from '../../engine';
-import { useScoreboardStore } from '../../store';
+import { resolveCurrentPlayerId, useScoreboardStore } from '../../store';
 
 const STEP_PRESETS = [
   { label: '1/5/10', values: [1, 5, 10] },
@@ -789,7 +788,6 @@ const newPlayerName = ref('');
 const showWechatClaim = ref(false);
 const claimNickname = ref('');
 const claimAvatar = ref('');
-const claimTargetId = ref('');
 
 const session = computed(() => store.activeSession);
 const board = computed(() => store.activeBoard);
@@ -805,9 +803,11 @@ const activePlayer = computed(() => {
   return session.value.players.find((p) => p.id === activePlayerId.value) || null;
 });
 
-const hasBoundSeat = computed(() => {
-  if (!session.value) return false;
-  return session.value.players.some((p) => p.active && p.clientId === appStore.clientId);
+const myPlayerId = computed(() => resolveCurrentPlayerId(session.value, appStore.clientId));
+
+const myPlayer = computed(() => {
+  if (!myPlayerId.value || !session.value) return null;
+  return session.value.players.find((p) => p.id === myPlayerId.value && p.active) || null;
 });
 
 const syncBadgeText = computed(() => {
@@ -878,9 +878,18 @@ onLoad(async (options) => {
     if (res.usedFallback && res.message) {
       uni.showToast({ title: res.message, icon: 'none', duration: 2400 });
     }
-    // 好友通过分享卡片进房后，若还没认领席位，自动弹出一次微信名片认领弹窗
-    if (!hasBoundSeat.value) {
-      openWechatClaimModal();
+    // 重复进入同一房间时，浏览器已自动识别 myPlayerId，不弹窗、不重复建人
+    if (!myPlayerId.value) {
+      if (appStore.hasWechatProfile) {
+        // 本浏览器之前已经设过昵称/头像，直接静默自动加入本局
+        store.joinOrUpdateSelfProfile({
+          nickname: appStore.nickname,
+          avatarUrl: appStore.avatarUrl
+        });
+        uni.showToast({ title: `已以「${appStore.nickname}」身份加入`, icon: 'none' });
+      } else {
+        openWechatClaimModal();
+      }
     }
     return;
   }
@@ -898,7 +907,13 @@ onLoad(async (options) => {
   }
 
   if (!store.activeSession) {
-    store.startNewSession({ title: '朋友聚会计分', playerCount: 4 });
+    store.startNewSession({
+      title: '朋友聚会计分',
+      playerCount: 1,
+      playerNames: [appStore.nickname || '我'],
+      playerAvatars: [appStore.avatarUrl || ''],
+      playerClientIds: [appStore.clientId]
+    });
   }
   store.connectLiveSync();
 });
@@ -917,8 +932,20 @@ onUnload(() => {
   store.disconnectLiveSync();
 });
 
-function onQuickDelta(playerId: string, amount: number) {
-  store.addDelta(playerId, amount, appStore.nickname);
+function onGiveScore(targetPlayerId: string, amount: number) {
+  if (!Number.isFinite(amount) || amount <= 0) return;
+  const fromId = myPlayerId.value;
+  if (!fromId) {
+    uni.showToast({ title: '请先设置你的昵称加入本局，再给好友给分', icon: 'none' });
+    openWechatClaimModal();
+    return;
+  }
+  if (fromId === targetPlayerId) {
+    uni.showToast({ title: '不能给自己加分，请点其他好友给分', icon: 'none' });
+    return;
+  }
+  const actorName = myPlayer.value?.name || appStore.nickname;
+  store.giveScore(fromId, targetPlayerId, amount, actorName);
   triggerVibrate('tap', appStore.vibrateEnabled);
 }
 
@@ -930,20 +957,19 @@ function openPlayerModal(playerId: string) {
   renameInput.value = target.name;
 }
 
-function onPlayerQuickStep(delta: number) {
+function onPlayerQuickGive(amount: number) {
   if (!activePlayerId.value) return;
-  store.addDelta(activePlayerId.value, delta, appStore.nickname);
-  triggerVibrate('tap', appStore.vibrateEnabled);
+  onGiveScore(activePlayerId.value, amount);
 }
 
-function onSubmitCustomDelta() {
+function onSubmitCustomGive() {
   if (!activePlayerId.value) return;
   const val = Number(customDeltaInput.value);
   if (!Number.isFinite(val) || val <= 0) {
     uni.showToast({ title: '请输入大于 0 的数字', icon: 'none' });
     return;
   }
-  store.addDelta(activePlayerId.value, val, appStore.nickname);
+  onGiveScore(activePlayerId.value, val);
   triggerVibrate('correct', appStore.vibrateEnabled);
   customDeltaInput.value = '';
   activePlayerId.value = '';
@@ -980,17 +1006,14 @@ function onConfirmRename() {
 }
 
 function openWechatClaimModal() {
-  claimNickname.value = appStore.nickname === '我' ? '' : appStore.nickname;
-  claimAvatar.value = appStore.avatarUrl || '';
-  const mine = session.value?.players.find((p) => p.active && p.clientId === appStore.clientId);
-  if (mine) {
-    claimTargetId.value = mine.id;
-  } else {
-    const defaultUnclaimed = session.value?.players.find(
-      (p) => p.active && !p.clientId && /^玩家\d+$/.test(p.name)
-    );
-    claimTargetId.value = defaultUnclaimed ? defaultUnclaimed.id : '';
-  }
+  const curSelf = myPlayer.value;
+  claimNickname.value =
+    curSelf?.name && curSelf.name !== '我'
+      ? curSelf.name
+      : appStore.nickname === '我'
+        ? ''
+        : appStore.nickname;
+  claimAvatar.value = curSelf?.avatarUrl || appStore.avatarUrl || '';
   showWechatClaim.value = true;
 }
 
@@ -1014,26 +1037,33 @@ function onClaimNicknameBlur(e: { detail?: { value?: string } }) {
 function onSubmitWechatClaim() {
   const cleanName = claimNickname.value.trim();
   if (!cleanName) {
-    uni.showToast({ title: '请先填入或获取微信昵称', icon: 'none' });
+    uni.showToast({ title: '请先输入你的昵称', icon: 'none' });
     return;
   }
   appStore.setProfile({ nickname: cleanName, avatarUrl: claimAvatar.value });
-  const res = store.claimOrJoinWithWechatProfile({
+  const res = store.joinOrUpdateSelfProfile({
     nickname: cleanName,
-    avatarUrl: claimAvatar.value,
-    targetPlayerId: claimTargetId.value || undefined
+    avatarUrl: claimAvatar.value
   });
   showWechatClaim.value = false;
   triggerVibrate('correct', appStore.vibrateEnabled);
   uni.showToast({
-    title: res.action === 'claimed' ? '已同步微信名片到席位' : '已作为新玩家加入本局',
+    title: res.action === 'updated' ? '已更新我的名片' : '已加入本局计分',
     icon: 'success'
   });
 }
 
 function openTransferModal() {
-  transferTo.value = standings.value[0]?.player.id || '';
-  transferFroms.value = standings.value[1] ? [standings.value[1].player.id] : [];
+  const other = standings.value.find((s) => s.player.id !== myPlayerId.value)?.player.id || '';
+  transferTo.value = other || standings.value[0]?.player.id || '';
+  if (myPlayerId.value && myPlayerId.value !== transferTo.value) {
+    transferFroms.value = [myPlayerId.value];
+  } else {
+    transferFroms.value = standings.value
+      .filter((s) => s.player.id !== transferTo.value)
+      .slice(0, 1)
+      .map((s) => s.player.id);
+  }
   transferAmount.value = String(quickSteps.value[0] || 1);
   transferNote.value = '';
   showTransfer.value = true;
@@ -1150,7 +1180,17 @@ async function onManualSync() {
 }
 
 function onCycleClaimAvatar() {
-  claimAvatar.value = nextPresetAvatarUri();
+  claimAvatar.value = nextPresetAvatarUri(claimAvatar.value);
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
+function onRerollClaimProfile() {
+  const next = generateRandomWebProfile({
+    nickname: claimNickname.value,
+    avatarUrl: claimAvatar.value
+  });
+  claimNickname.value = next.nickname;
+  claimAvatar.value = next.avatarUrl;
   triggerVibrate('tap', appStore.vibrateEnabled);
 }
 
@@ -1678,6 +1718,75 @@ onShareAppMessage(() => {
   font-size: 16px;
 }
 
+.pq-self-bar {
+  background-color: #F4F1E8;
+  color: #5C5E74;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.player-card-self {
+  border-color: #0F766E;
+}
+
+.self-tag {
+  background-color: #1A1A2E;
+  color: #FFD233;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.self-tag-sm {
+  background-color: #1A1A2E;
+  color: #FFD233;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.self-duel-badge {
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 2px solid #1A1A2E;
+  background-color: rgba(255, 255, 255, 0.78);
+  font-size: 13px;
+  font-weight: 900;
+  color: #1A1A2E;
+}
+
+.self-duel-tip {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: rgba(26, 26, 46, 0.75);
+  padding: 6px 0 2px;
+}
+
+.give-hint {
+  font-size: 12px;
+  font-weight: 800;
+  color: #0F766E;
+  background-color: #F0FDFA;
+  border: 1.5px solid #0D9488;
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+
+.self-modal-tip {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #5C5E74;
+  background-color: #F4F1E8;
+  border: 1.5px dashed #94A3B8;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
 .add-player-card {
   border: 2px dashed #1A1A2E;
   border-radius: 18px;
@@ -1802,6 +1911,7 @@ onShareAppMessage(() => {
 
 .claim-nick-input {
   flex: 1;
+  min-width: 0;
   height: 42px;
   padding: 0 12px;
   border: 2px solid #1A1A2E;
@@ -1809,6 +1919,22 @@ onShareAppMessage(() => {
   background-color: #FFFFFF;
   font-size: 14px;
   font-weight: 800;
+}
+
+.reroll-btn {
+  height: 42px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 2px solid #1A1A2E;
+  background-color: #FFD233;
+  box-shadow: 0 2px 0 #1A1A2E;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #1A1A2E;
+  flex-shrink: 0;
 }
 
 .summary-strip {

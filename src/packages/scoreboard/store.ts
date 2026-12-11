@@ -23,7 +23,77 @@ import type {
 
 const SESSIONS_KEY = 'playbox_score_sessions_v1';
 const ACTIVE_SESSION_KEY = 'playbox_score_active_id_v1';
-const MAX_SAVED_SESSIONS = 30;
+const ROOM_PLAYER_MAP_KEY = 'playbox_room_player_map_v1';
+export const MAX_SAVED_SESSIONS = 30;
+export const LOCAL_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 本地对局保留 30 天
+const MAX_ROOM_PLAYER_BINDINGS = 50;
+
+export function pruneLocalSessions(
+  sessions: ScoreSession[],
+  now = Date.now()
+): ScoreSession[] {
+  const cutoff = now - LOCAL_SESSION_TTL_MS;
+  return sessions
+    .filter((s) => Boolean(s && s.id) && (Number(s.updatedAt) || 0) >= cutoff)
+    .slice()
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, MAX_SAVED_SESSIONS);
+}
+
+function readRoomPlayerMap(): Record<string, string> {
+  const raw = readStorage<Record<string, string>>(ROOM_PLAYER_MAP_KEY, {});
+  return raw && typeof raw === 'object' ? raw : {};
+}
+
+function saveRoomPlayerBinding(roomCode: string | null | undefined, playerId: string): void {
+  const code = normalizeRoomCode(roomCode || '');
+  if (!code || !playerId) return;
+  const map = readRoomPlayerMap();
+  if (map[code] === playerId) return;
+  delete map[code];
+  map[code] = playerId;
+  const keys = Object.keys(map);
+  if (keys.length > MAX_ROOM_PLAYER_BINDINGS) {
+    for (const oldKey of keys.slice(0, keys.length - MAX_ROOM_PLAYER_BINDINGS)) {
+      delete map[oldKey];
+    }
+  }
+  writeStorage(ROOM_PLAYER_MAP_KEY, map);
+}
+
+export function resolveCurrentPlayerId(
+  session: ScoreSession | null,
+  clientId: string
+): string | null {
+  if (!session) return null;
+  const activePlayers = session.players.filter((p) => p.active);
+  if (activePlayers.length === 0) return null;
+
+  // 1. 优先按浏览器/设备持久化 clientId 精确识别
+  const byClientId = activePlayers.find((p) => p.clientId && p.clientId === clientId);
+  if (byClientId) return byClientId.id;
+
+  // 2. 其次按本浏览器保存的「房间号 -> 玩家ID」映射识别（防老数据或刷新丢失）
+  if (session.roomCode) {
+    const boundId = readRoomPlayerMap()[normalizeRoomCode(session.roomCode)];
+    if (boundId) {
+      const byBinding = activePlayers.find((p) => p.id === boundId);
+      if (byBinding) return byBinding.id;
+    }
+  }
+
+  // 3. 若本设备就是该房间的创建者，且首位玩家未绑定 clientId，自动识别为房主本人
+  if (session.hostClientId && session.hostClientId === clientId && !activePlayers[0].clientId) {
+    return activePlayers[0].id;
+  }
+
+  // 4. 纯本地单机模式兜底首位玩家
+  if (session.syncMode === 'local') {
+    return activePlayers[0].id;
+  }
+
+  return null;
+}
 
 let cloudSyncAdapter: RoomSyncAdapter = createCloudRouterAdapter();
 let lanSyncAdapter: RoomSyncAdapter = createLanUdpAdapter();
@@ -80,10 +150,19 @@ function sessionToMeta(session: ScoreSession): CloudRoomMeta {
 
 export const useScoreboardStore = defineStore('scoreboard', {
   state: () => {
-    const saved = readStorage<ScoreSession[]>(SESSIONS_KEY, []);
-    const activeId = readStorage<string | null>(ACTIVE_SESSION_KEY, null);
+    const rawSaved = readStorage<ScoreSession[]>(SESSIONS_KEY, []);
+    const saved = Array.isArray(rawSaved) ? pruneLocalSessions(rawSaved) : ([] as ScoreSession[]);
+    const rawActiveId = readStorage<string | null>(ACTIVE_SESSION_KEY, null);
+    const activeId =
+      rawActiveId && saved.some((s) => s.id === rawActiveId)
+        ? rawActiveId
+        : saved[0]?.id || null;
+    if (Array.isArray(rawSaved) && saved.length !== rawSaved.length) {
+      writeStorage(SESSIONS_KEY, saved);
+      writeStorage(ACTIVE_SESSION_KEY, activeId);
+    }
     return {
-      sessions: Array.isArray(saved) ? saved : ([] as ScoreSession[]),
+      sessions: saved,
       activeSessionId: activeId,
       syncState: 'local' as SyncConnectionState,
       syncError: '',
@@ -120,11 +199,11 @@ export const useScoreboardStore = defineStore('scoreboard', {
 
   actions: {
     persist() {
-      const trimmed = this.sessions
-        .slice()
-        .sort((a, b) => b.updatedAt - a.updatedAt)
-        .slice(0, MAX_SAVED_SESSIONS);
+      const trimmed = pruneLocalSessions(this.sessions);
       this.sessions = trimmed;
+      if (this.activeSessionId && !trimmed.some((s) => s.id === this.activeSessionId)) {
+        this.activeSessionId = trimmed[0]?.id || null;
+      }
       writeStorage(SESSIONS_KEY, trimmed);
       writeStorage(ACTIVE_SESSION_KEY, this.activeSessionId);
     },
@@ -154,6 +233,11 @@ export const useScoreboardStore = defineStore('scoreboard', {
       this.syncState = 'local';
       this.syncError = '';
       this.lanPeerCount = 0;
+      const myCid = getOrCreateClientId();
+      const firstPlayer = session.players.find((p) => p.active);
+      if (firstPlayer && !firstPlayer.clientId) {
+        firstPlayer.clientId = myCid;
+      }
       this.persist();
       return session;
     },
@@ -217,6 +301,22 @@ export const useScoreboardStore = defineStore('scoreboard', {
       });
     },
 
+    /**
+     * 核心记分：把分给别人（对方 +amount，自己 -amount，禁止给自己加分）
+     */
+    giveScore(
+      fromPlayerId: string,
+      toPlayerId: string,
+      amount: number,
+      actor = '我',
+      note?: string
+    ): boolean {
+      if (!fromPlayerId || !toPlayerId || fromPlayerId === toPlayerId) return false;
+      if (!Number.isFinite(amount) || amount <= 0) return false;
+      this.addTransfer([fromPlayerId], toPlayerId, amount, actor, note);
+      return true;
+    },
+
     addBatch(deltas: Record<string, number>, actor = '我', note?: string) {
       const clean: Record<string, number> = {};
       let hasChange = false;
@@ -274,22 +374,27 @@ export const useScoreboardStore = defineStore('scoreboard', {
         });
     },
 
-    addPlayer(name: string, avatarUrl?: string, clientId?: string) {
+    addPlayer(name: string, avatarUrl?: string, clientId?: string): string | null {
       const session = this.activeSession;
-      if (!session) return;
+      if (!session) return null;
       const clean = name.trim().slice(0, 12) || `玩家${session.players.length + 1}`;
       const cleanAvatar = (avatarUrl || '').trim();
+      const newId = generateId('p');
       session.players.push({
-        id: generateId('p'),
+        id: newId,
         name: clean,
         color: PLAYER_COLORS[session.players.length % PLAYER_COLORS.length],
         active: true,
         ...(cleanAvatar ? { avatarUrl: cleanAvatar } : {}),
         ...(clientId ? { clientId } : {})
       });
+      if (clientId && clientId === getOrCreateClientId() && session.roomCode) {
+        saveRoomPlayerBinding(session.roomCode, newId);
+      }
       session.updatedAt = Date.now();
       this.persist();
       this.syncMetaToCloud();
+      return newId;
     },
 
     renamePlayer(playerId: string, name: string) {
@@ -326,36 +431,56 @@ export const useScoreboardStore = defineStore('scoreboard', {
       this.syncMetaToCloud();
     },
 
+    /**
+     * 自动识别当前浏览器在本房间的玩家席位；
+     * - 若已存在（重复进入或改名换头像），直接更新自己的席位，绝不重复建人
+     * - 若不存在，则自动以当前浏览器 clientId 新增玩家并持久化房间映射
+     */
+    joinOrUpdateSelfProfile(input: {
+      nickname: string;
+      avatarUrl?: string;
+    }): { ok: boolean; action: 'updated' | 'joined'; playerId?: string } {
+      const session = this.activeSession;
+      if (!session) return { ok: false, action: 'joined' };
+      const myCid = getOrCreateClientId();
+      const cleanName = input.nickname.trim().slice(0, 12) || '好友';
+      const cleanAvatar = (input.avatarUrl || '').trim();
+
+      const existingId = resolveCurrentPlayerId(session, myCid);
+      const existing = existingId
+        ? session.players.find((p) => p.id === existingId && p.active)
+        : undefined;
+
+      if (existing) {
+        this.updatePlayerProfile(existing.id, {
+          name: cleanName,
+          avatarUrl: cleanAvatar || existing.avatarUrl,
+          clientId: myCid
+        });
+        saveRoomPlayerBinding(session.roomCode, existing.id);
+        return { ok: true, action: 'updated', playerId: existing.id };
+      }
+
+      const addedId = this.addPlayer(cleanName, cleanAvatar, myCid);
+      if (addedId) {
+        saveRoomPlayerBinding(session.roomCode, addedId);
+      }
+      return { ok: true, action: 'joined', playerId: addedId || undefined };
+    },
+
     claimOrJoinWithWechatProfile(input: {
       nickname: string;
       avatarUrl?: string;
       targetPlayerId?: string;
     }): { ok: boolean; action: 'claimed' | 'joined' } {
-      const session = this.activeSession;
-      if (!session) return { ok: false, action: 'joined' };
-      const myCid = getOrCreateClientId();
-      const cleanName = input.nickname.trim().slice(0, 12) || '微信好友';
-      const cleanAvatar = (input.avatarUrl || '').trim();
-
-      const explicitTarget = input.targetPlayerId
-        ? session.players.find((p) => p.id === input.targetPlayerId && p.active)
-        : undefined;
-      const alreadyMine = !explicitTarget
-        ? session.players.find((p) => p.active && p.clientId === myCid)
-        : undefined;
-      const target = explicitTarget || alreadyMine;
-
-      if (target) {
-        this.updatePlayerProfile(target.id, {
-          name: cleanName,
-          avatarUrl: cleanAvatar || target.avatarUrl,
-          clientId: myCid
-        });
-        return { ok: true, action: 'claimed' };
-      }
-
-      this.addPlayer(cleanName, cleanAvatar, myCid);
-      return { ok: true, action: 'joined' };
+      const res = this.joinOrUpdateSelfProfile({
+        nickname: input.nickname,
+        avatarUrl: input.avatarUrl
+      });
+      return {
+        ok: res.ok,
+        action: res.action === 'updated' ? 'claimed' : 'joined'
+      };
     },
 
     removePlayer(playerId: string): boolean {
@@ -410,6 +535,10 @@ export const useScoreboardStore = defineStore('scoreboard', {
         session.roomCode = meta.roomCode;
         session.syncMode = 'lan';
         session.updatedAt = Date.now();
+        const myPlayerId = resolveCurrentPlayerId(session, getOrCreateClientId());
+        if (myPlayerId) {
+          saveRoomPlayerBinding(meta.roomCode, myPlayerId);
+        }
         this.persist();
         this.connectLiveSync();
         return { ok: true, roomCode: meta.roomCode };
@@ -439,6 +568,10 @@ export const useScoreboardStore = defineStore('scoreboard', {
         session.roomCode = meta.roomCode;
         session.syncMode = 'cloud';
         session.updatedAt = Date.now();
+        const myPlayerId = resolveCurrentPlayerId(session, getOrCreateClientId());
+        if (myPlayerId) {
+          saveRoomPlayerBinding(meta.roomCode, myPlayerId);
+        }
         this.persist();
         this.connectLiveSync();
         return { ok: true, roomCode: meta.roomCode };

@@ -24,10 +24,24 @@ import {
   startLanRoomDiscovery
 } from '@/packages/scoreboard/sync/lanUdp';
 import {
+  LOCAL_SESSION_TTL_MS,
+  MAX_SAVED_SESSIONS,
+  pruneLocalSessions,
+  resolveCurrentPlayerId,
   setLanSyncAdapter,
   setScoreSyncAdapter,
   useScoreboardStore
 } from '@/packages/scoreboard/store';
+import { createMemfireAdapter } from '@/packages/scoreboard/sync/memfire';
+import { getOrCreateClientId } from '@/shared/utils/id';
+import {
+  generateRandomWebProfile,
+  NICKNAME_ADJECTIVES,
+  NICKNAME_NOUNS,
+  PRESET_AVATARS,
+  randomPresetAvatarUri,
+  randomPresetNickname
+} from '@/shared/utils/avatars';
 import type { ScoreEvent } from '@/packages/scoreboard/types';
 import type { CloudRoomMeta, RoomSyncAdapter } from '@/packages/scoreboard/sync/types';
 
@@ -482,22 +496,151 @@ describe('局域网 UDP 实时同步与双模 Store 编排', () => {
     expect(store.activeSession?.syncMode).toBe('lan');
   });
 
-  it('不限人数新增玩家，并支持好友认领席位或作为新玩家绑定微信头像昵称', () => {
+  it('给别人加分自动扣自己分（零和），禁止给自己加分，且同浏览器重复进入自动识别身份不重复建人', () => {
     const store = useScoreboardStore();
-    store.startNewSession({ title: '大团建', playerCount: 15 });
+    const myCid = getOrCreateClientId();
+    store.startNewSession({
+      title: '给分测试局',
+      playerCount: 2,
+      playerNames: ['大云', '阿明'],
+      playerClientIds: [myCid, 'other_dev_2']
+    });
+
+    const [me, friend] = store.activeSession!.players;
+    expect(resolveCurrentPlayerId(store.activeSession, myCid)).toBe(me.id);
+
+    // 禁止给自己加分
+    const selfGive = store.giveScore(me.id, me.id, 10, '大云');
+    expect(selfGive).toBe(false);
+    expect(store.activeBoard?.scoreMap[me.id]).toBe(0);
+
+    // 给阿明 +5 -> 阿明 +5，大云 -5，保持零和
+    const okGive = store.giveScore(me.id, friend.id, 5, '大云');
+    expect(okGive).toBe(true);
+    expect(store.activeBoard?.scoreMap[friend.id]).toBe(5);
+    expect(store.activeBoard?.scoreMap[me.id]).toBe(-5);
+    expect(store.activeBoard?.isZeroSum).toBe(true);
+
+    // 同浏览器重复调用 joinOrUpdateSelfProfile 更新名片，不新增重复玩家
+    const beforeCount = store.activeSession!.players.length;
+    const res = store.joinOrUpdateSelfProfile({
+      nickname: '大云Pro',
+      avatarUrl: 'https://thirdwx.qlogo.cn/dayun.jpg'
+    });
+    expect(res.ok).toBe(true);
+    expect(res.action).toBe('updated');
+    expect(store.activeSession!.players.length).toBe(beforeCount);
+    expect(store.activeSession!.players[0].name).toBe('大云Pro');
+    expect(store.activeSession!.players[0].avatarUrl).toBe('https://thirdwx.qlogo.cn/dayun.jpg');
+  });
+
+  it('不限人数新增玩家，且新玩家绑定当前浏览器后重进可自动识别', () => {
+    const store = useScoreboardStore();
+    store.startNewSession({
+      title: '大团建',
+      playerCount: 15,
+      playerClientIds: Array.from({ length: 15 }, (_, i) => `remote_dev_${i}`)
+    });
     expect(store.activeSession?.players.length).toBe(15);
 
-    store.addPlayer('第16人', 'https://thirdwx.qlogo.cn/a.jpg');
-    expect(store.activeSession?.players.length).toBe(16);
+    store.activeSession!.syncMode = 'cloud';
+    store.activeSession!.roomCode = 'ROOM99';
 
-    const firstId = store.activeSession!.players[0].id;
-    const claimed = store.claimOrJoinWithWechatProfile({
-      nickname: '微信阿强',
-      avatarUrl: 'https://thirdwx.qlogo.cn/qiang.jpg',
-      targetPlayerId: firstId
+    // 当前浏览器首次进入他人房间 -> 自动作为第 16 人加入
+    const joined = store.joinOrUpdateSelfProfile({
+      nickname: '新朋友',
+      avatarUrl: 'https://thirdwx.qlogo.cn/new.jpg'
     });
-    expect(claimed.action).toBe('claimed');
-    expect(store.activeSession!.players[0].name).toBe('微信阿强');
-    expect(store.activeSession!.players[0].avatarUrl).toBe('https://thirdwx.qlogo.cn/qiang.jpg');
+    expect(joined.action).toBe('joined');
+    expect(store.activeSession!.players.length).toBe(16);
+
+    // 再次识别当前浏览器 -> 直接认出是刚加入的第 16 人
+    const recognizedId = resolveCurrentPlayerId(store.activeSession, getOrCreateClientId());
+    expect(recognizedId).toBe(joined.playerId);
+  });
+
+  it('网页版随机头像池与随机昵称池规模充足且支持不重复随机生成', () => {
+    expect(PRESET_AVATARS.length).toBeGreaterThanOrEqual(40);
+    expect(NICKNAME_ADJECTIVES.length * NICKNAME_NOUNS.length).toBeGreaterThanOrEqual(1500);
+
+    const first = generateRandomWebProfile();
+    expect(first.nickname.length).toBeGreaterThan(0);
+    expect(first.nickname.length).toBeLessThanOrEqual(8);
+    expect(first.avatarUrl.startsWith('data:image/svg+xml;utf8,')).toBe(true);
+
+    const nextAvatar = randomPresetAvatarUri(first.avatarUrl);
+    expect(nextAvatar).not.toBe(first.avatarUrl);
+
+    const nextName = randomPresetNickname(first.nickname);
+    expect(nextName).not.toBe(first.nickname);
+  });
+
+  it('本地对局自动清理超过 30 天未活动的旧局并限制最多 30 局', () => {
+    const now = 1_800_000_000_000;
+    const expired = {
+      id: 'old_1',
+      roomCode: null,
+      title: '过期老局',
+      initialScore: 0,
+      quickSteps: [1, 5, 10],
+      players: [{ id: 'p1', name: 'A', color: '#FFD233', active: true }],
+      events: [],
+      syncMode: 'local' as const,
+      hostClientId: 'dev_1',
+      createdAt: now - LOCAL_SESSION_TTL_MS - 10_000,
+      updatedAt: now - LOCAL_SESSION_TTL_MS - 1000
+    };
+    const freshList = Array.from({ length: 35 }, (_, i) => ({
+      ...expired,
+      id: `fresh_${i}`,
+      title: `对局${i}`,
+      updatedAt: now - i * 1000
+    }));
+
+    const pruned = pruneLocalSessions([expired, ...freshList], now);
+    expect(pruned.some((s) => s.id === 'old_1')).toBe(false);
+    expect(pruned.length).toBe(MAX_SAVED_SESSIONS);
+    expect(pruned[0].id).toBe('fresh_0');
+  });
+
+  it('Supabase/MemFire 建房时按 6 小时节流自动调用 7 天过期清理 RPC', async () => {
+    saveCloudSyncConfig({
+      provider: 'memfire',
+      memfireUrl: 'https://demo.supabase.co',
+      memfireAnonKey: 'anon-key-demo'
+    });
+
+    const calledUrls: string[] = [];
+    (globalThis as unknown as { uni: unknown }).uni = {
+      request: (opts: {
+        url: string;
+        success: (res: { statusCode: number; data: unknown }) => void;
+      }) => {
+        calledUrls.push(opts.url);
+        opts.success({ statusCode: 200, data: {} });
+      }
+    };
+
+    const adapter = createMemfireAdapter();
+    const sampleSession = {
+      id: 'sb_m1',
+      roomCode: 'MEM001',
+      title: '测试房',
+      initialScore: 0,
+      quickSteps: [1, 5, 10],
+      players: [{ id: 'p1', name: '大云', color: '#FFD233', active: true }],
+      events: [],
+      syncMode: 'cloud' as const,
+      hostClientId: 'dev_1',
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    };
+
+    await adapter.createRoom(sampleSession);
+    await adapter.createRoom({ ...sampleSession, roomCode: 'MEM002' });
+
+    const rpcCalls = calledUrls.filter((u) => u.endsWith('/rest/v1/rpc/cleanup_expired_rooms'));
+    // 连续建两次房，6 小时节流只触发 1 次过期清理 RPC
+    expect(rpcCalls.length).toBe(1);
   });
 });

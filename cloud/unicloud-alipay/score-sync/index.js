@@ -19,6 +19,10 @@ const db = uniCloud.database();
 const dbCmd = db.command;
 const COLLECTION = 'score_rooms';
 const MAX_EVENTS_PER_ROOM = 1500;
+const ROOM_TTL_DAYS = 7;
+const ROOM_TTL_MS = ROOM_TTL_DAYS * 24 * 60 * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000; // 同实例每小时最多顺带清理一次，零额外云函数调用
+let lastCleanupAt = 0;
 
 // 可选：如想防止别人刷你的免费云函数，填一个自定义口令（或在控制台配置环境变量 PLAYBOX_TOKEN）
 // 留空字符串 '' 表示不校验口令
@@ -144,7 +148,47 @@ async function getRoomDoc(roomCode) {
   return res.data[0];
 }
 
+async function cleanupExpiredRooms(force) {
+  const now = Date.now();
+  if (!force && now - lastCleanupAt < CLEANUP_INTERVAL_MS) {
+    return 0;
+  }
+  lastCleanupAt = now;
+  const cutoff = now - ROOM_TTL_MS;
+  let removed = 0;
+  try {
+    // 兼容新版（有 last_active_at）与旧版（仅有 updated_at）文档，单批最多清 20 条避免超时
+    const res = await db
+      .collection(COLLECTION)
+      .where(
+        dbCmd.or([
+          { last_active_at: dbCmd.lt(cutoff) },
+          { last_active_at: dbCmd.exists(false), updated_at: dbCmd.lt(cutoff) }
+        ])
+      )
+      .limit(20)
+      .get();
+
+    const expiredDocs = Array.isArray(res && res.data) ? res.data : [];
+    for (const doc of expiredDocs) {
+      if (doc && doc._id) {
+        await db.collection(COLLECTION).doc(doc._id).remove();
+        removed += 1;
+      }
+    }
+  } catch (err) {
+    // 清理异常不影响主流程
+  }
+  return removed;
+}
+
 exports.main = async (event) => {
+  // 支持在 uniCloud 控制台直接配置定时触发器（如每日凌晨自动清理过期房间）
+  if (event && (event.Type === 'Timer' || event.timingTriggerConfig)) {
+    const deleted = await cleanupExpiredRooms(true);
+    return { ok: true, deleted, ttlDays: ROOM_TTL_DAYS };
+  }
+
   const method = String(event.httpMethod || 'POST').toUpperCase();
   if (method === 'OPTIONS') {
     return makeResponse(200, { ok: true });
@@ -181,8 +225,14 @@ exports.main = async (event) => {
       ok: true,
       service: 'playbox-score-sync',
       provider: 'unicloud-alipay',
+      ttlDays: ROOM_TTL_DAYS,
       ts: Date.now()
     });
+  }
+
+  if (action === 'cleanup') {
+    const deleted = await cleanupExpiredRooms(true);
+    return makeResponse(200, { ok: true, deleted, ttlDays: ROOM_TTL_DAYS });
   }
 
   const roomCode = normalizeRoomCode(body.roomCode);
@@ -211,9 +261,11 @@ exports.main = async (event) => {
             : (existing.players || []),
           host_client_id: String(inputMeta.hostClientId || existing.host_client_id || ''),
           updated_at: now,
+          last_active_at: now,
           events: mergedEvents
         };
         await db.collection(COLLECTION).doc(roomCode).update(patch);
+        await cleanupExpiredRooms(false);
         return makeResponse(200, {
           ok: true,
           meta: toRoomMeta(Object.assign({ _id: roomCode }, patch)),
@@ -233,9 +285,11 @@ exports.main = async (event) => {
         host_client_id: String(inputMeta.hostClientId || ''),
         created_at: now,
         updated_at: now,
+        last_active_at: now,
         events: inputEvents
       };
       await db.collection(COLLECTION).add(newDoc);
+      await cleanupExpiredRooms(false);
       return makeResponse(200, {
         ok: true,
         meta: toRoomMeta(newDoc),
@@ -268,14 +322,16 @@ exports.main = async (event) => {
           // 原子 push 追加，避免双端并发记分互相覆盖
           await db.collection(COLLECTION).doc(roomCode).update({
             events: dbCmd.push(trulyNew),
-            last_event_at: now
+            last_event_at: now,
+            last_active_at: now
           });
           latestEvents = existingEvents.concat(trulyNew);
         } else {
           latestEvents = dedupeAndSortEvents(existingEvents.concat(trulyNew));
           await db.collection(COLLECTION).doc(roomCode).update({
             events: latestEvents,
-            last_event_at: now
+            last_event_at: now,
+            last_active_at: now
           });
         }
       }
@@ -301,7 +357,8 @@ exports.main = async (event) => {
           ? inputMeta.players
           : (doc.players || []),
         host_client_id: String(inputMeta.hostClientId || doc.host_client_id || ''),
-        updated_at: now
+        updated_at: now,
+        last_active_at: now
       };
       await db.collection(COLLECTION).doc(roomCode).update(patch);
 

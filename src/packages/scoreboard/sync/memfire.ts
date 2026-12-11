@@ -13,10 +13,15 @@ import {
   saveMemfireConfigOverride,
   type MemfireConfig
 } from '@/shared/utils/memfireConfig';
+import { readStorage, writeStorage } from '@/shared/utils/storage';
 import type { ScoreEvent, ScorePlayer, ScoreSession } from '../types';
 import type { CloudRoomMeta, RoomSubscribeHandlers, RoomSyncAdapter } from './types';
 
 export { getMemfireConfig, saveMemfireConfigOverride, type MemfireConfig };
+
+const MEMFIRE_CLEANUP_TS_KEY = 'playbox_memfire_cleanup_ts_v1';
+const CLEANUP_THROTTLE_MS = 6 * 60 * 60 * 1000; // 每台设备最多 6 小时触发一次云端过期清理
+const CLOUD_ROOM_TTL_DAYS = 7;
 
 interface RoomDbRow {
   room_code: string;
@@ -165,7 +170,25 @@ export function createMemfireAdapter(): RoomSyncAdapter {
       await pushEvents(roomCode, session.events);
     }
 
+    // 节流触发一次云端过期房间清理（清理 7 天未活动的旧房间；老库未部署 RPC 时静默忽略）
+    maybeCleanupExpiredRooms(cfg);
+
     return rowToMeta(row);
+  }
+
+  function maybeCleanupExpiredRooms(cfg: MemfireConfig) {
+    const now = Date.now();
+    const lastTs = readStorage<number>(MEMFIRE_CLEANUP_TS_KEY, 0);
+    if (now - lastTs < CLEANUP_THROTTLE_MS) return;
+    writeStorage(MEMFIRE_CLEANUP_TS_KEY, now);
+    void uniRequest<unknown>({
+      url: `${cfg.url}/rest/v1/rpc/cleanup_expired_rooms`,
+      method: 'POST',
+      header: buildHeaders(cfg.anonKey),
+      data: { ttl_days: CLOUD_ROOM_TTL_DAYS }
+    }).catch(() => {
+      // 未执行新版 SQL 时不影响建房流程
+    });
   }
 
   async function fetchRoom(

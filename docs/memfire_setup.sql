@@ -84,3 +84,65 @@ begin
     alter publication supabase_realtime add table public.score_events;
   end if;
 end $$;
+
+-- 5. 自动过期清理（默认 7 天无任何记分活动的房间自动级联删除）
+create index if not exists idx_rooms_updated_at
+  on public.rooms (updated_at asc);
+
+-- 每次新增记分流水时自动刷新对应房间的 updated_at，防止活跃老房间被误删
+create or replace function public.touch_room_updated_at()
+returns trigger
+language plpgsql
+security definer
+as $$
+begin
+  update public.rooms
+  set updated_at = greatest(updated_at, new.created_at)
+  where room_code = new.room_code;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_score_events_touch_room on public.score_events;
+create trigger trg_score_events_touch_room
+  after insert on public.score_events
+  for each row
+  execute function public.touch_room_updated_at();
+
+-- 清理过期房间（最小允许 ttl_days >= 1，防止误删当天活跃房间；rooms 删除会自动级联删除 score_events）
+create or replace function public.cleanup_expired_rooms(ttl_days integer default 7)
+returns integer
+language plpgsql
+security definer
+as $$
+declare
+  safe_days integer := greatest(1, coalesce(ttl_days, 7));
+  cutoff_ms bigint := (extract(epoch from now()) * 1000)::bigint - safe_days::bigint * 86400000;
+  deleted_count integer := 0;
+begin
+  delete from public.rooms
+  where updated_at < cutoff_ms;
+  get diagnostics deleted_count = row_count;
+  return deleted_count;
+end;
+$$;
+
+grant execute on function public.cleanup_expired_rooms(integer) to anon, authenticated;
+
+-- 若实例已启用 pg_cron 扩展，自动注册每日凌晨 04:00 定时清理任务
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    if not exists (select 1 from cron.job where jobname = 'playbox_cleanup_expired_rooms') then
+      perform cron.schedule(
+        'playbox_cleanup_expired_rooms',
+        '0 4 * * *',
+        'select public.cleanup_expired_rooms(7);'
+      );
+    end if;
+  end if;
+exception
+  when others then
+    -- 免费版未开启 pg_cron 时忽略，前端开新房时会按 6 小时节流自动调用 cleanup_expired_rooms RPC 兜底
+    null;
+end $$;

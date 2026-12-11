@@ -1,6 +1,11 @@
 import { defineStore } from 'pinia';
 import { readStorage, writeStorage } from '@/shared/utils/storage';
 import { getOrCreateClientId } from '@/shared/utils/id';
+import {
+  generateRandomWebProfile,
+  randomPresetAvatarUri,
+  randomPresetNickname
+} from '@/shared/utils/avatars';
 
 const APP_PREFS_KEY = 'playbox_app_prefs_v1';
 
@@ -21,12 +26,40 @@ const DEFAULT_PREFS: AppPreferences = {
 export const useAppStore = defineStore('app', {
   state: () => {
     const saved = readStorage<Partial<AppPreferences>>(APP_PREFS_KEY, {});
+    let nickname = saved.nickname || DEFAULT_PREFS.nickname;
+    let avatarUrl = saved.avatarUrl || DEFAULT_PREFS.avatarUrl;
+    let shouldPersistInitial = false;
+
+    // 网页版 / H5 首次访问自动生成随机昵称与随机萌趣头像并持久化
+    // #ifdef H5
+    if (!saved.nickname || saved.nickname === '我') {
+      nickname = randomPresetNickname();
+      shouldPersistInitial = true;
+    }
+    if (!saved.avatarUrl) {
+      avatarUrl = randomPresetAvatarUri();
+      shouldPersistInitial = true;
+    }
+    // #endif
+
+    const soundEnabled = saved.soundEnabled ?? DEFAULT_PREFS.soundEnabled;
+    const vibrateEnabled = saved.vibrateEnabled ?? DEFAULT_PREFS.vibrateEnabled;
+
+    if (shouldPersistInitial) {
+      writeStorage<AppPreferences>(APP_PREFS_KEY, {
+        soundEnabled,
+        vibrateEnabled,
+        nickname,
+        avatarUrl
+      });
+    }
+
     return {
       clientId: getOrCreateClientId(),
-      soundEnabled: saved.soundEnabled ?? DEFAULT_PREFS.soundEnabled,
-      vibrateEnabled: saved.vibrateEnabled ?? DEFAULT_PREFS.vibrateEnabled,
-      nickname: saved.nickname || DEFAULT_PREFS.nickname,
-      avatarUrl: saved.avatarUrl || DEFAULT_PREFS.avatarUrl
+      soundEnabled,
+      vibrateEnabled,
+      nickname,
+      avatarUrl
     };
   },
   getters: {
@@ -70,6 +103,16 @@ export const useAppStore = defineStore('app', {
         this.avatarUrl = patch.avatarUrl.trim();
       }
       this.persist();
+    },
+    rerollRandomProfile(): { nickname: string; avatarUrl: string } {
+      const next = generateRandomWebProfile({
+        nickname: this.nickname,
+        avatarUrl: this.avatarUrl
+      });
+      this.nickname = next.nickname;
+      this.avatarUrl = next.avatarUrl;
+      this.persist();
+      return next;
     }
   }
 });

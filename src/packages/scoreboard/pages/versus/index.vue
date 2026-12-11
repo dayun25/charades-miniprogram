@@ -30,7 +30,7 @@
         :key="item.player.id"
         class="vs-side"
         :style="{ backgroundColor: item.player.color }"
-        @tap="onDelta(item.player.id, 1)"
+        @tap="onGive(item.player.id, 1)"
       >
         <view class="side-name-pill">
           <image
@@ -41,15 +41,19 @@
           />
           <text v-if="item.isLeader">👑 </text>
           <text>{{ item.player.name }}</text>
+          <text v-if="item.player.id === myPlayerId" class="vs-self-tag">我</text>
         </view>
 
         <text class="side-score tabular-nums">{{ formatScoreNumber(item.score) }}</text>
 
         <view class="side-bottom" @tap.stop>
-          <text class="side-hint">点卡片 +1</text>
-          <view class="side-btn side-btn-plus" hover-class="ink-btn-hover" @tap="onDelta(item.player.id, 1)">
-            +1
-          </view>
+          <block v-if="item.player.id !== myPlayerId">
+            <text class="side-hint">点卡片给对方 +1</text>
+            <view class="side-btn side-btn-plus" hover-class="ink-btn-hover" @tap="onGive(item.player.id, 1)">
+              给+1
+            </view>
+          </block>
+          <text v-else class="side-hint">我的席位 · 点对方给分</text>
         </view>
       </view>
     </view>
@@ -68,7 +72,7 @@ import {
   supportsNativeWebOrientationLock
 } from '@/shared/utils/platform';
 import { formatScoreNumber } from '../../engine';
-import { useScoreboardStore } from '../../store';
+import { resolveCurrentPlayerId, useScoreboardStore } from '../../store';
 
 const appStore = useAppStore();
 const store = useScoreboardStore();
@@ -76,6 +80,11 @@ const swapped = ref(false);
 const canRequestFullscreen = ref(supportsNativeWebOrientationLock());
 
 const board = computed(() => store.activeBoard);
+const myPlayerId = computed(() => resolveCurrentPlayerId(store.activeSession, appStore.clientId));
+const myPlayer = computed(() => {
+  if (!myPlayerId.value || !store.activeSession) return null;
+  return store.activeSession.players.find((p) => p.id === myPlayerId.value && p.active) || null;
+});
 const displayPair = computed(() => {
   const list = (board.value?.standings || []).slice(0, 2);
   return swapped.value ? list.slice().reverse() : list;
@@ -95,8 +104,10 @@ onUnload(() => {
   setKeepScreenOnSafe(false);
 });
 
-function onDelta(playerId: string, amount: number) {
-  store.addDelta(playerId, amount, appStore.nickname);
+function onGive(targetPlayerId: string, amount: number) {
+  const fromId = myPlayerId.value;
+  if (!fromId || fromId === targetPlayerId) return;
+  store.giveScore(fromId, targetPlayerId, amount, myPlayer.value?.name || appStore.nickname);
   triggerVibrate('tap', appStore.vibrateEnabled);
 }
 
@@ -216,6 +227,15 @@ function onBack() {
   height: 24px;
   border-radius: 50%;
   border: 1.5px solid #1A1A2E;
+}
+
+.vs-self-tag {
+  background-color: #1A1A2E;
+  color: #FFD233;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
 }
 
 .side-score {

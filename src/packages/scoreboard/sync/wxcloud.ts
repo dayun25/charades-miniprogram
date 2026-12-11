@@ -10,10 +10,14 @@
 
 import { generateRoomCode, normalizeRoomCode } from '@/shared/utils/id';
 import { getCloudSyncConfig } from '@/shared/utils/cloudConfig';
+import { readStorage, writeStorage } from '@/shared/utils/storage';
 import type { ScoreEvent, ScorePlayer, ScoreSession } from '../types';
 import type { CloudRoomMeta, RoomSubscribeHandlers, RoomSyncAdapter } from './types';
 
 export const WXCLOUD_COLLECTION = 'score_rooms';
+const WXCLOUD_CLEANUP_TS_KEY = 'playbox_wxcloud_cleanup_ts_v1';
+const WXCLOUD_CLEANUP_THROTTLE_MS = 6 * 60 * 60 * 1000;
+export const WXCLOUD_ROOM_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 云端 7 天未活动自动清理
 
 interface WxCloudRoomDoc {
   _id: string;
@@ -26,6 +30,7 @@ interface WxCloudRoomDoc {
   updated_at?: number;
   created_at?: number;
   last_event_at?: number;
+  last_active_at?: number;
   events?: ScoreEvent[];
 }
 
@@ -45,6 +50,7 @@ interface WxCloudQuery {
 interface WxCloudCollection {
   doc: (id: string) => {
     update: (opts: { data: Record<string, unknown> }) => Promise<unknown>;
+    remove?: () => Promise<unknown>;
   };
   where: (cond: Record<string, unknown>) => WxCloudQuery;
   add: (opts: { data: WxCloudRoomDoc }) => Promise<unknown>;
@@ -55,6 +61,7 @@ interface WxCloudDb {
   collection: (name: string) => WxCloudCollection;
   command: {
     push: (values: unknown) => unknown;
+    lt?: (value: number) => unknown;
   };
 }
 
@@ -176,10 +183,12 @@ export function createWxCloudAdapter(): RoomSyncAdapter {
     try {
       const db = requireDb();
       const _ = db.command;
+      const now = Date.now();
       await db.collection(WXCLOUD_COLLECTION).doc(roomCode).update({
         data: {
           events: _.push(eventsToSend),
-          last_event_at: Date.now()
+          last_event_at: now,
+          last_active_at: now
         }
       });
       waiters.forEach((w) => w.resolve());
@@ -213,7 +222,8 @@ export function createWxCloudAdapter(): RoomSyncAdapter {
           quick_steps: session.quickSteps,
           players: session.players,
           host_client_id: session.hostClientId,
-          updated_at: now
+          updated_at: now,
+          last_active_at: now
         };
         if (extraEvents.length > 0) {
           updateData.events = db.command.push(extraEvents);
@@ -231,10 +241,13 @@ export function createWxCloudAdapter(): RoomSyncAdapter {
           created_at: now,
           updated_at: now,
           last_event_at: now,
+          last_active_at: now,
           events: session.events
         };
         await db.collection(WXCLOUD_COLLECTION).add({ data: doc });
       }
+      // 6 小时节流静默清理 7 天前无活动的旧房间
+      maybeCleanupExpiredWxRooms(db, now);
     } catch (err: unknown) {
       throw new Error(friendlyWxCloudError(err));
     }
@@ -248,6 +261,34 @@ export function createWxCloudAdapter(): RoomSyncAdapter {
       hostClientId: session.hostClientId,
       updatedAt: now
     };
+  }
+
+  function maybeCleanupExpiredWxRooms(db: WxCloudDb, now: number) {
+    if (typeof db.command.lt !== 'function') return;
+    const lastTs = readStorage<number>(WXCLOUD_CLEANUP_TS_KEY, 0);
+    if (now - lastTs < WXCLOUD_CLEANUP_THROTTLE_MS) return;
+    writeStorage(WXCLOUD_CLEANUP_TS_KEY, now);
+
+    const cutoff = now - WXCLOUD_ROOM_TTL_MS;
+    void db
+      .collection(WXCLOUD_COLLECTION)
+      .where({ last_active_at: db.command.lt(cutoff) })
+      .limit(10)
+      .get()
+      .then(async (res) => {
+        const docs = Array.isArray(res?.data) ? res.data : [];
+        for (const doc of docs) {
+          if (doc && doc._id) {
+            const docRef = db.collection(WXCLOUD_COLLECTION).doc(doc._id);
+            if (typeof docRef.remove === 'function') {
+              await docRef.remove();
+            }
+          }
+        }
+      })
+      .catch(() => {
+        // 清理失败不影响主流程
+      });
   }
 
   async function fetchRoom(
@@ -304,6 +345,7 @@ export function createWxCloudAdapter(): RoomSyncAdapter {
     if (!code) return;
     try {
       const db = requireDb();
+      const now = Date.now();
       await db.collection(WXCLOUD_COLLECTION).doc(code).update({
         data: {
           title: meta.title,
@@ -311,7 +353,8 @@ export function createWxCloudAdapter(): RoomSyncAdapter {
           quick_steps: meta.quickSteps,
           players: meta.players,
           host_client_id: meta.hostClientId,
-          updated_at: Date.now()
+          updated_at: now,
+          last_active_at: now
         }
       });
     } catch (err: unknown) {

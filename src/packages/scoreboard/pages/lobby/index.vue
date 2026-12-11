@@ -278,6 +278,9 @@
             @blur="onAuthNicknameBlur"
             @confirm="onAuthNicknameBlur"
           />
+          <view class="wx-reroll-chip" hover-class="ink-btn-hover" @tap="onRerollAuthProfile">
+            🎲 随机
+          </view>
         </view>
         <!-- #endif -->
 
@@ -299,7 +302,7 @@ import { computed, ref } from 'vue';
 import { onHide, onShareAppMessage, onShow, onUnload } from '@dcloudio/uni-app';
 import { useAppStore } from '@/shared/stores/app';
 import { triggerVibrate } from '@/shared/utils/audio';
-import { nextPresetAvatarUri } from '@/shared/utils/avatars';
+import { generateRandomWebProfile, nextPresetAvatarUri } from '@/shared/utils/avatars';
 import { processWechatAvatar } from '@/shared/utils/wechatProfile';
 import { useScoreboardStore } from '../../store';
 import { startLanRoomDiscovery } from '../../sync/lanUdp';
@@ -577,7 +580,17 @@ function formatRelativeTime(ts: number): string {
 }
 
 function onCycleAuthAvatar() {
-  authAvatar.value = nextPresetAvatarUri();
+  authAvatar.value = nextPresetAvatarUri(authAvatar.value);
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
+function onRerollAuthProfile() {
+  const next = generateRandomWebProfile({
+    nickname: authNickname.value,
+    avatarUrl: authAvatar.value
+  });
+  authNickname.value = next.nickname;
+  authAvatar.value = next.avatarUrl;
   triggerVibrate('tap', appStore.vibrateEnabled);
 }
 
@@ -872,11 +885,23 @@ onShareAppMessage(() => ({
 
 .wx-nick-input {
   flex: 1;
+  min-width: 0;
   height: 38px;
   font-size: 14px;
   font-weight: 800;
   text-align: right;
   color: #1A1A2E;
+}
+
+.wx-reroll-chip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1.5px solid #1A1A2E;
+  background-color: #FFD233;
+  font-size: 12px;
+  font-weight: 900;
+  color: #1A1A2E;
+  flex-shrink: 0;
 }
 
 .wx-sheet-actions {
