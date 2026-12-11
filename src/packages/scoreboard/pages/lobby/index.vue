@@ -74,15 +74,15 @@
         </view>
       </view>
 
-      <!-- 开始按钮（H5 端仅保留单机与联机房，无技术概念；小程序端保留局域网+云房） -->
+      <!-- 开始按钮（主推联机开房，单机记分弱化为次按钮） -->
       <view class="start-actions-col">
         <!-- #ifdef H5 -->
         <view class="start-sync-row">
-          <view class="ink-btn ink-btn-primary btn-cloud" hover-class="ink-btn-hover" @tap="onCreateLocal">
-            本机单屏计分
+          <view class="ink-btn btn-local-muted" hover-class="ink-btn-hover" @tap="onCreateLocal">
+            单机记分
           </view>
           <view
-            class="ink-btn ink-btn-yellow btn-cloud"
+            class="ink-btn ink-btn-yellow btn-cloud-primary"
             hover-class="ink-btn-hover"
             @tap="onCreateCloud"
           >
@@ -91,9 +91,6 @@
         </view>
         <!-- #endif -->
         <!-- #ifndef H5 -->
-        <view class="ink-btn ink-btn-primary btn-main-full" hover-class="ink-btn-hover" @tap="onCreateLocal">
-          开始计分（本机单屏）
-        </view>
         <view class="start-sync-row">
           <view
             class="ink-btn btn-lan"
@@ -109,6 +106,9 @@
           >
             ☁️ 跨网云开房
           </view>
+        </view>
+        <view class="ink-btn btn-local-muted-full" hover-class="ink-btn-hover" @tap="onCreateLocal">
+          单机记分
         </view>
         <!-- #endif -->
       </view>
@@ -978,8 +978,30 @@ onShareAppMessage(() => ({
 
 .btn-cloud {
   flex: 1;
-  height: 42px;
+  height: 44px;
+  font-size: 13.5px;
+}
+
+.btn-cloud-primary {
+  flex: 1.45;
+  height: 44px;
+  font-size: 14.5px;
+}
+
+.btn-local-muted {
+  flex: 0.85;
+  height: 44px;
   font-size: 13px;
+  background-color: #F4F1E8;
+  color: #5C5E74;
+}
+
+.btn-local-muted-full {
+  width: 100%;
+  height: 40px;
+  font-size: 13px;
+  background-color: #F4F1E8;
+  color: #5C5E74;
 }
 
 .lan-nearby {
