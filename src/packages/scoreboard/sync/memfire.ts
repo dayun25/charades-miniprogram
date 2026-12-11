@@ -36,12 +36,16 @@ interface EventDbRow {
 }
 
 function buildHeaders(anonKey: string, extra?: Record<string, string>): Record<string, string> {
-  return {
+  const headers: Record<string, string> = {
     apikey: anonKey,
-    Authorization: `Bearer ${anonKey}`,
     'Content-Type': 'application/json',
     ...(extra || {})
   };
+  // 新版 Supabase Publishable Key (sb_publishable_*) 只需 apikey 头；旧版 JWT / MemFire 兼容 Bearer 头
+  if (!anonKey.startsWith('sb_publishable_')) {
+    headers.Authorization = `Bearer ${anonKey}`;
+  }
+  return headers;
 }
 
 function uniRequest<T>(options: {

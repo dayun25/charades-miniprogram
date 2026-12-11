@@ -21,10 +21,11 @@ jobs:
             exit 0
           fi
           URL="${SUPABASE_URL%/}/rest/v1/rooms?select=room_code&limit=1"
-          HTTP_CODE="$(curl -sS -o /tmp/sb_ping.out -w '%{http_code}' \
-            -H "apikey: ${SUPABASE_ANON_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
-            "$URL")"
+          if [[ "$SUPABASE_ANON_KEY" == sb_publishable_* ]]; then
+            HTTP_CODE="$(curl -sS -o /tmp/sb_ping.out -w '%{http_code}' -H "apikey: ${SUPABASE_ANON_KEY}" "$URL")"
+          else
+            HTTP_CODE="$(curl -sS -o /tmp/sb_ping.out -w '%{http_code}' -H "apikey: ${SUPABASE_ANON_KEY}" -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" "$URL")"
+          fi
           echo "Supabase keepalive HTTP $HTTP_CODE"
           if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
             cat /tmp/sb_ping.out || true
