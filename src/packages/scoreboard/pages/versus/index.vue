@@ -5,14 +5,6 @@
       <view class="hud-chip" hover-class="ink-btn-hover" @tap="onBack">← 返回</view>
       <view class="hud-center">
         <view class="hud-chip" hover-class="ink-btn-hover" @tap="swapped = !swapped">⇄ 换边</view>
-        <view
-          class="hud-chip"
-          :class="{ 'hud-disabled': !board?.lastUndoableEventId }"
-          hover-class="ink-btn-hover"
-          @tap="onUndo"
-        >
-          ↩ 撤销
-        </view>
         <view class="hud-chip hud-danger" hover-class="ink-btn-hover" @tap="onReset">清零</view>
         <!-- #ifdef H5 -->
         <view v-if="canRequestFullscreen" class="hud-chip" hover-class="ink-btn-hover" @tap="onRequestFullscreen">
@@ -47,13 +39,14 @@
         <text class="side-score tabular-nums">{{ formatScoreNumber(item.score) }}</text>
 
         <view class="side-bottom" @tap.stop>
-          <block v-if="item.player.id !== myPlayerId">
-            <text class="side-hint">点卡片给对方 +1</text>
-            <view class="side-btn side-btn-plus" hover-class="ink-btn-hover" @tap="onGive(item.player.id, 1)">
-              给+1
-            </view>
-          </block>
-          <text v-else class="side-hint">我的席位 · 点对方给分</text>
+          <view
+            v-if="item.player.id !== myPlayerId"
+            class="side-btn side-btn-plus"
+            hover-class="ink-btn-hover"
+            @tap="onGive(item.player.id, 1)"
+          >
+            给 +1
+          </view>
         </view>
       </view>
     </view>

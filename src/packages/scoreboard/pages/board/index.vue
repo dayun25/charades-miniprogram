@@ -41,12 +41,13 @@
       </view>
     </view>
 
-    <!-- 2 人大屏对决布局（给别人分 = 自己扣分，不能给自己加） -->
+    <!-- 2 人大屏对决布局（给别人分 = 自己扣分，界面极简无重复） -->
     <view v-if="standings.length === 2" class="duel-wrap">
       <view
         v-for="item in standings"
         :key="item.player.id"
         class="duel-card"
+        :class="{ 'duel-card-self': item.player.id === myPlayerId }"
         :style="{ backgroundColor: item.player.color }"
       >
         <view class="duel-head" @tap="openPlayerModal(item.player.id)">
@@ -64,19 +65,10 @@
           <text class="duel-edit">头像/改名 ✎</text>
         </view>
 
-        <view class="duel-score-row">
-          <text class="duel-score tabular-nums" @tap="openPlayerModal(item.player.id)">
+        <view class="duel-score-row" @tap="openPlayerModal(item.player.id)">
+          <text class="duel-score tabular-nums">
             {{ formatScoreNumber(item.score) }}
           </text>
-          <view
-            v-if="item.player.id !== myPlayerId"
-            class="big-step-btn big-step-plus"
-            hover-class="ink-btn-hover"
-            @tap="onGiveScore(item.player.id, firstStep)"
-          >
-            给+{{ firstStep }}
-          </view>
-          <view v-else class="self-duel-badge">我的席位</view>
         </view>
 
         <view v-if="item.player.id !== myPlayerId" class="duel-steps">
@@ -90,7 +82,6 @@
             给 +{{ step }}
           </view>
         </view>
-        <view v-else class="self-duel-tip">不能给自己加分 · 点对方卡片把分给对方</view>
       </view>
     </view>
 
@@ -117,6 +108,7 @@
               <text v-if="item.player.id === myPlayerId" class="self-tag-sm">我</text>
             </view>
             <text
+              v-if="session && session.initialScore !== 0"
               class="p-delta tabular-nums"
               :class="item.deltaFromInitial > 0 ? 'pos' : item.deltaFromInitial < 0 ? 'neg' : ''"
             >
@@ -125,17 +117,13 @@
           </view>
           <text class="p-score tabular-nums">{{ formatScoreNumber(item.score) }}</text>
         </view>
-        <view class="p-quick">
+        <view v-if="item.player.id !== myPlayerId" class="p-quick">
           <view
-            v-if="item.player.id !== myPlayerId"
             class="pq-btn pq-plus-only"
             hover-class="ink-btn-hover"
             @tap="onGiveScore(item.player.id, firstStep)"
           >
             给 +{{ firstStep }}
-          </view>
-          <view v-else class="pq-btn pq-self-bar" @tap="openPlayerModal(item.player.id)">
-            我的席位
           </view>
         </view>
       </view>
@@ -174,35 +162,14 @@
 
     <!-- 底部汇总提示条 -->
     <view v-if="board" class="summary-strip">
-      <text class="sum-txt">
-        本轮共 {{ board.activeEventCount }} 笔
-        {{ board.isZeroSum ? ' · 账目平衡 ✓' : ` · 总净分 ${formatSignedScore(board.netDeltaSum)}` }}
-      </text>
+      <text class="sum-txt">本轮共 {{ board.activeEventCount }} 笔</text>
       <text class="sum-tip" @tap="openManageModal">管理玩家 / 设置 ⚙️</text>
     </view>
 
-    <!-- 底部常驻操作坞 -->
+    <!-- 底部常驻操作坞（仅保留只读流水入口） -->
     <view class="dock-bar">
-      <view
-        class="dock-btn"
-        :class="{ 'dock-disabled': !board?.lastUndoableEventId }"
-        hover-class="ink-btn-hover"
-        @tap="onUndoLast"
-      >
-        ↩ 撤销
-      </view>
-      <view
-        class="dock-btn dock-transfer"
-        hover-class="ink-btn-hover"
-        @tap="openTransferModal"
-      >
-        💸 划账记一笔
-      </view>
-      <view class="dock-btn" hover-class="ink-btn-hover" @tap="showHistory = true">
-        📜 流水
-      </view>
-      <view class="dock-btn dock-settle" hover-class="ink-btn-hover" @tap="showSettle = true">
-        🧾 结账
+      <view class="dock-btn dock-history-only" hover-class="ink-btn-hover" @tap="showHistory = true">
+        📜 记分流水{{ board && board.activeEventCount > 0 ? `（${board.activeEventCount} 笔）` : '' }}
       </view>
     </view>
 
@@ -239,9 +206,6 @@
         </view>
 
         <block v-if="activePlayer.id !== myPlayerId">
-          <text class="give-hint">
-            给 {{ activePlayer.name }} 分（自动从「{{ myPlayer?.name || '我' }}」扣除同等分数）
-          </text>
           <view class="step-grid">
             <view
               v-for="s in quickSteps"
@@ -266,9 +230,6 @@
             </view>
           </view>
         </block>
-        <view v-else class="self-modal-tip">
-          这是你自己的席位，不能给自己加分。请点其他好友卡片把分给对方。
-        </view>
 
         <view class="rename-row">
           <input
@@ -368,11 +329,11 @@
       </view>
     </view>
 
-    <!-- 弹窗 3：记分流水抽屉 -->
+    <!-- 弹窗 3：记分流水抽屉（只读，不可撤销） -->
     <view v-if="showHistory" class="modal-mask" @tap="showHistory = false">
       <view class="ink-box sheet-card sheet-tall" @tap.stop>
         <view class="sheet-head">
-          <text class="sheet-title">📜 记分流水（{{ board?.activeEventCount || 0 }} 笔有效）</text>
+          <text class="sheet-title">📜 记分流水（{{ board?.activeEventCount || 0 }} 笔）</text>
           <view class="close-x" @tap="showHistory = false">✕</view>
         </view>
         <view v-if="!board || board.history.length === 0" class="empty-tip">还没有记分流水</view>
@@ -389,13 +350,6 @@
                 {{ formatClock(row.event.createdAt) }} · {{ row.event.actor }}
                 {{ row.isUndone ? ' · 已撤销' : '' }}
               </text>
-            </view>
-            <view
-              v-if="row.canUndo"
-              class="log-undo"
-              @tap="onUndoSpecific(row.event.id)"
-            >
-              撤销
             </view>
           </view>
         </scroll-view>
@@ -663,6 +617,10 @@
               </view>
             </view>
           </view>
+        </view>
+
+        <view class="ink-btn ink-btn-danger manage-reset-btn" hover-class="ink-btn-hover" @tap="onConfirmReset">
+          清零重开一轮
         </view>
       </view>
     </view>
@@ -1124,12 +1082,13 @@ function onUndoSpecific(eventId: string) {
 function onConfirmReset() {
   uni.showModal({
     title: '清零重开一轮',
-    content: '所有玩家将回到初始分，历史流水依然保留且支持撤销，确认清零吗？',
+    content: '所有玩家将回到初始分，历史流水依然保留，确认清零吗？',
     confirmColor: '#BE123C',
     success(res) {
       if (res.confirm) {
         store.resetRound(appStore.nickname);
         showSettle.value = false;
+        showManage.value = false;
         triggerVibrate('finish', appStore.vibrateEnabled);
       }
     }
@@ -1531,10 +1490,14 @@ onShareAppMessage(() => {
   border: 2.5px solid #1A1A2E;
   border-radius: 22px;
   box-shadow: 0 4px 0 #1A1A2E;
-  padding: 16px;
+  padding: 18px 16px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.duel-card-self {
+  padding-bottom: 22px;
 }
 
 .duel-head {
@@ -1570,31 +1533,12 @@ onShareAppMessage(() => {
 .duel-score-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.big-step-btn {
-  width: 66px;
-  height: 66px;
-  border-radius: 18px;
-  border: 2.5px solid #1A1A2E;
-  box-shadow: 0 3px 0 #1A1A2E;
-  background-color: #FFFFFF;
-  display: flex;
-  align-items: center;
   justify-content: center;
-  font-size: 20px;
-  font-weight: 900;
-}
-
-.big-step-plus {
-  background-color: #1A1A2E;
-  color: #FFD233;
+  padding: 8px 0;
 }
 
 .duel-score {
-  font-size: 62px;
+  font-size: 68px;
   font-weight: 900;
   line-height: 1;
   color: #1A1A2E;
@@ -1602,25 +1546,26 @@ onShareAppMessage(() => {
 
 .duel-steps {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 
 .step-pill {
   flex: 1;
-  height: 34px;
-  border-radius: 10px;
+  height: 42px;
+  border-radius: 12px;
   border: 2px solid #1A1A2E;
+  box-shadow: 0 2px 0 #1A1A2E;
   background-color: rgba(255, 255, 255, 0.85);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 900;
 }
 
 .step-pill-plus {
   background-color: #1A1A2E;
-  color: #FFFFFF;
+  color: #FFD233;
 }
 
 /* ============ 多人网格 ============ */
@@ -1642,10 +1587,12 @@ onShareAppMessage(() => {
 }
 
 .p-body {
-  padding: 10px 12px 8px;
+  flex: 1;
+  padding: 12px 12px 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .p-head {
@@ -1956,37 +1903,46 @@ onShareAppMessage(() => {
   color: #1A1A2E;
 }
 
-/* ============ 底部操作坞 ============ */
+/* ============ 底部操作坞（居中单按钮流水） ============ */
 .dock-bar {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 30;
-  padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px);
-  background-color: #FFFBF0;
+  padding: 10px 16px calc(env(safe-area-inset-bottom) + 12px);
+  background-color: rgba(255, 251, 240, 0.96);
   border-top: 2px solid #1A1A2E;
   display: flex;
-  gap: 8px;
+  justify-content: center;
 }
 
 .dock-btn {
-  flex: 1;
-  height: 44px;
+  width: 100%;
+  max-width: 420px;
+  height: 46px;
   border: 2px solid #1A1A2E;
-  border-radius: 12px;
+  border-radius: 14px;
   box-shadow: 0 3px 0 #1A1A2E;
   background-color: #FFFFFF;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12.5px;
+  font-size: 14.5px;
   font-weight: 900;
+  color: #1A1A2E;
 }
 
-.dock-transfer {
-  flex: 1.55;
-  background-color: #FFD233;
+.dock-history-only {
+  background-color: #1A1A2E;
+  color: #FFD233;
+}
+
+.manage-reset-btn {
+  width: 100%;
+  height: 42px;
+  font-size: 13.5px;
+  margin-top: 4px;
 }
 
 .dock-settle {
