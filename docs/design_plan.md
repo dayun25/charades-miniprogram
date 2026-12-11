@@ -78,7 +78,7 @@ stateDiagram-v2
 - **防息屏与生命周期清理**：进入 `pages/game/game` 时开启 `wx.setKeepScreenOn({ keepScreenOn: true })`；在 `onHide` / `onUnload` 时自动暂停并停止加速度计监听与定时器。
 
 ### 3.2 词库结构与防重算法
-- 内置 4 大融合型经典主题词库（生活百科、经典成语、影视文娱、自然万象，每类 150 词，共 600 个适合闭嘴纯肢体表演的全局不重复词条；分类适度宽泛不剧透，横屏 2×2 一屏全览）+ 动态聚合「全部大乱斗」。
+- 内置 4 大融合型经典主题词库（分模块存于 `data/words/*.js`：生活百科 2016 词、经典成语 2713 词、影视文娱 1960 词、自然万象 1634 词，合计 8323 个全局不重复词条；分类适度宽泛不剧透，横屏 2×2 一屏全览）+ 动态聚合「全部大乱斗」。
 - 本地存储键（`wx.setStorageSync`）：
   - `charades_settings_v1`：`{ duration, controlMode, soundEnabled, vibrateEnabled, invertTilt }`
   - `charades_custom_decks_v1`：`Array<{ id, title, color, emoji, words, updatedAt }>`
