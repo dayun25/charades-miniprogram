@@ -130,8 +130,9 @@
         </view>
       </view>
 
-      <!-- 快捷加人 / 微信邀请卡（无需提前选人数，随时加人或拉好友进房） -->
+      <!-- 快捷加人 / 邀请好友卡（无需提前选人数，随时加人或拉好友进房） -->
       <view class="add-player-card">
+        <!-- #ifdef MP-WEIXIN -->
         <button
           v-if="session && session.syncMode !== 'local'"
           class="add-card-btn add-card-invite"
@@ -140,6 +141,17 @@
         >
           📣 微信邀请好友加入
         </button>
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <view
+          v-if="session && session.syncMode !== 'local'"
+          class="add-card-btn add-card-invite"
+          hover-class="ink-btn-hover"
+          @tap="onWebShareInvite"
+        >
+          🔗 分享链接拉好友直达进房
+        </view>
+        <!-- #endif -->
         <view
           class="add-card-btn"
           hover-class="ink-btn-hover"
@@ -435,9 +447,16 @@
         </scroll-view>
 
         <view class="settle-actions">
+          <!-- #ifdef MP-WEIXIN -->
           <button class="ink-btn ink-btn-yellow share-btn" hover-class="ink-btn-hover" open-type="share">
             📣 转发账单到微信群
           </button>
+          <!-- #endif -->
+          <!-- #ifndef MP-WEIXIN -->
+          <view class="ink-btn ink-btn-yellow share-btn" hover-class="ink-btn-hover" @tap="onWebShareBill">
+            📣 分享账单给好友
+          </view>
+          <!-- #endif -->
           <view class="ink-btn ink-btn-danger reset-btn" hover-class="ink-btn-hover" @tap="onConfirmReset">
             清零开新局
           </view>
@@ -468,9 +487,16 @@
           <view class="room-btns">
             <view class="ink-btn room-btn" hover-class="ink-btn-hover" @tap="onCopyRoomCode">复制房间号</view>
             <view class="ink-btn room-btn-lan" hover-class="ink-btn-hover" @tap="onManualSync">🔄 同步一下</view>
+            <!-- #ifdef MP-WEIXIN -->
             <button class="ink-btn ink-btn-yellow room-btn" hover-class="ink-btn-hover" open-type="share">
               转发邀请
             </button>
+            <!-- #endif -->
+            <!-- #ifndef MP-WEIXIN -->
+            <view class="ink-btn ink-btn-yellow room-btn" hover-class="ink-btn-hover" @tap="onWebShareInvite">
+              分享链接
+            </view>
+            <!-- #endif -->
           </view>
           <view
             v-if="store.isCloudConfigured"
@@ -493,9 +519,16 @@
             <view class="ink-btn room-btn-lan" hover-class="ink-btn-hover" @tap="onManualSync">
               {{ store.manualSyncing ? '同步中…' : '🔄 立即同步' }}
             </view>
+            <!-- #ifdef MP-WEIXIN -->
             <button class="ink-btn ink-btn-yellow room-btn" hover-class="ink-btn-hover" open-type="share">
               转发邀请
             </button>
+            <!-- #endif -->
+            <!-- #ifndef MP-WEIXIN -->
+            <view class="ink-btn ink-btn-yellow room-btn" hover-class="ink-btn-hover" @tap="onWebShareInvite">
+              分享链接
+            </view>
+            <!-- #endif -->
           </view>
         </block>
 
@@ -512,9 +545,16 @@
               <view class="ink-btn ink-btn-primary room-btn" hover-class="ink-btn-hover" @tap="onUpgradeToCloud">
                 ☁️ 开启跨网云房
               </view>
+              <!-- #ifdef MP-WEIXIN -->
               <button class="ink-btn ink-btn-yellow room-btn" hover-class="ink-btn-hover" open-type="share">
                 微信转发快照
               </button>
+              <!-- #endif -->
+              <!-- #ifndef MP-WEIXIN -->
+              <view class="ink-btn ink-btn-yellow room-btn" hover-class="ink-btn-hover" @tap="onWebShareInvite">
+                分享账本链接
+              </view>
+              <!-- #endif -->
             </view>
           </view>
         </block>
@@ -592,6 +632,7 @@
     <!-- 弹窗 7：微信头像昵称认领 / 一键加入本局 -->
     <view v-if="showWechatClaim" class="modal-mask" @tap="showWechatClaim = false">
       <view class="ink-box sheet-card" @tap.stop>
+        <!-- #ifdef MP-WEIXIN -->
         <view class="sheet-head">
           <text class="sheet-title">🙋 绑定我的微信头像和昵称</text>
           <view class="close-x" @tap="showWechatClaim = false">✕</view>
@@ -624,6 +665,37 @@
             @change="onClaimNicknameBlur"
           />
         </view>
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <view class="sheet-head">
+          <text class="sheet-title">🙋 设置你的玩家名片</text>
+          <view class="close-x" @tap="showWechatClaim = false">✕</view>
+        </view>
+        <text class="room-tip">
+          点击头像可随机换萌趣图标，输入你的昵称即可落座加入本局，实时同步给全桌好友。
+        </text>
+
+        <view class="claim-profile-row">
+          <view class="claim-avatar-btn" @tap="onCycleClaimAvatar">
+            <image
+              v-if="claimAvatar"
+              class="claim-avatar-img"
+              :src="claimAvatar"
+              mode="aspectFill"
+            />
+            <view v-else class="claim-avatar-empty">点换头像</view>
+          </view>
+          <input
+            v-model="claimNickname"
+            class="claim-nick-input"
+            type="text"
+            placeholder="输入你的昵称（如：大云）"
+            :maxlength="12"
+            @blur="onClaimNicknameBlur"
+            @confirm="onClaimNicknameBlur"
+          />
+        </view>
+        <!-- #endif -->
 
         <view class="tf-section">
           <text class="tf-label">选择你要认领的玩家位置（不选则新增为新玩家）</text>
@@ -660,6 +732,8 @@ import { computed, ref } from 'vue';
 import { onHide, onLoad, onShareAppMessage, onShow, onUnload } from '@dcloudio/uni-app';
 import { useAppStore } from '@/shared/stores/app';
 import { triggerVibrate } from '@/shared/utils/audio';
+import { nextPresetAvatarUri } from '@/shared/utils/avatars';
+import { shareTextNative } from '@/shared/utils/platform';
 import { processWechatAvatar } from '@/shared/utils/wechatProfile';
 import {
   encodeSessionSnapshot,
@@ -766,8 +840,9 @@ const transferPreviewText = computed(() => {
 });
 
 onLoad(async (options) => {
-  if (options?.roomCode) {
-    const code = decodeURIComponent(String(options.roomCode));
+  const incomingRoom = options?.roomCode || options?.room || options?.r;
+  if (incomingRoom) {
+    const code = decodeURIComponent(String(incomingRoom));
     const hint =
       options.syncMode === 'lan' || options.syncMode === 'cloud'
         ? options.syncMode
@@ -1054,6 +1129,69 @@ async function onManualSync() {
   });
 }
 
+function onCycleClaimAvatar() {
+  claimAvatar.value = nextPresetAvatarUri();
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
+function buildWebBaseUrl(): string {
+  // #ifdef H5
+  if (typeof window !== 'undefined') {
+    return `${window.location.origin}${window.location.pathname}`;
+  }
+  // #endif
+  return 'https://dayun25.github.io/charades-miniprogram/';
+}
+
+function onWebShareInvite() {
+  const cur = session.value;
+  if (!cur) return;
+  const baseUrl = buildWebBaseUrl();
+  if (cur.syncMode !== 'local' && cur.roomCode) {
+    const modeQuery = cur.syncMode === 'cloud' ? '' : `&syncMode=${cur.syncMode}`;
+    const url = `${baseUrl}?room=${encodeURIComponent(cur.roomCode)}${modeQuery}`;
+    shareTextNative({
+      title: `加入「${cur.title}」计分房`,
+      summary: `快来加入「${cur.title}」实时计分房（房间号 ${cur.roomCode}），点链接直接落座：`,
+      url
+    });
+    return;
+  }
+  const snap = encodeSessionSnapshot(cur);
+  const url = `${baseUrl}?snapshot=${encodeURIComponent(snap)}`;
+  shareTextNative({
+    title: `「${cur.title}」计分快照`,
+    summary: `「${cur.title}」当前计分账本，点链接查看或接手记分：`,
+    url
+  });
+}
+
+function onWebShareBill() {
+  const cur = session.value;
+  if (!cur) return;
+  const rankLines = standings.value.map(
+    (item, idx) => `${idx + 1}. ${item.player.name}：${formatSignedScore(item.score)}`
+  );
+  const transferLines = settlement.value.transfers.map(
+    (tr) => `${tr.fromName} → ${tr.toName}：${formatScoreNumber(tr.amount)}`
+  );
+  const summaryParts = [
+    `【${cur.title} · 结算账单】`,
+    ...rankLines,
+    ...(transferLines.length > 0 ? ['', '推荐转账方案：', ...transferLines] : [])
+  ];
+  const baseUrl = buildWebBaseUrl();
+  const url =
+    cur.syncMode !== 'local' && cur.roomCode
+      ? `${baseUrl}?room=${encodeURIComponent(cur.roomCode)}`
+      : undefined;
+  shareTextNative({
+    title: `「${cur.title}」结算账单`,
+    summary: summaryParts.join('\n'),
+    url
+  });
+}
+
 function onCopyRoomCode() {
   const code = session.value?.roomCode;
   if (!code) return;
@@ -1144,6 +1282,13 @@ onShareAppMessage(() => {
   flex-direction: column;
   gap: 12px;
 }
+
+/* #ifdef H5 */
+.board-page {
+  min-height: 100dvh;
+  padding-top: calc(env(safe-area-inset-top) + 14px);
+}
+/* #endif */
 
 .top-bar {
   display: flex;

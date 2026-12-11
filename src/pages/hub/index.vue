@@ -1,20 +1,40 @@
 <template>
   <view class="hub-page">
-    <!-- 顶部品牌栏（避让状态栏） -->
+    <!-- 顶部品牌栏与紧凑工具按钮（单屏直达核心工具） -->
     <view class="hub-header">
       <view class="brand-wrap">
         <view class="brand-badge">DAYUN PLAYBOX</view>
         <text class="brand-name">大云的百宝箱</text>
-        <text class="brand-desc">朋友线下聚会神器 · 零门槛开局即玩</text>
+        <text class="brand-desc">朋友线下聚会神器 · 开局即玩</text>
       </view>
-      <view
-        v-if="!isCharadesOnly"
-        class="cloud-pill"
-        hover-class="ink-btn-hover"
-        @tap="openCloudModal"
-      >
-        <view class="dot" :class="cloudConfigured ? 'dot-on' : 'dot-off'"></view>
-        <text class="cloud-pill-txt">{{ cloudPillText }}</text>
+      <view class="header-right">
+        <view class="header-icons">
+          <view
+            class="icon-toggle"
+            :class="{ 'icon-toggle-on': appStore.soundEnabled }"
+            hover-class="ink-btn-hover"
+            @tap="onToggleSound"
+          >
+            {{ appStore.soundEnabled ? '🔊' : '🔇' }}
+          </view>
+          <view
+            class="icon-toggle"
+            :class="{ 'icon-toggle-on': appStore.vibrateEnabled }"
+            hover-class="ink-btn-hover"
+            @tap="onToggleVibrate"
+          >
+            {{ appStore.vibrateEnabled ? '📳' : '🔕' }}
+          </view>
+        </view>
+        <view
+          v-if="!isCharadesOnly"
+          class="cloud-pill"
+          hover-class="ink-btn-hover"
+          @tap="openCloudModal"
+        >
+          <view class="dot" :class="cloudConfigured ? 'dot-on' : 'dot-off'"></view>
+          <text class="cloud-pill-txt">{{ cloudPillText }}</text>
+        </view>
       </view>
     </view>
 
@@ -37,11 +57,6 @@
     </view>
 
     <!-- 核心工具卡片列表（由 src/config/tools.ts 插件化驱动） -->
-    <view class="section-head">
-      <text class="section-title">聚会工具</text>
-      <text class="section-sub">点击即可开始</text>
-    </view>
-
     <view class="tool-list">
       <view
         v-for="tool in tools"
@@ -61,89 +76,6 @@
       </view>
     </view>
 
-    <!-- 未来可扩展槽位 -->
-    <view v-if="!isCharadesOnly" class="coming-box">
-      <text class="coming-title">✨ 更多聚会小工具持续扩充中</text>
-      <text class="coming-sub">摇骰子 · 抽签分组 · 谁是卧底 · 炸弹计时器…</text>
-    </view>
-
-    <!-- 全局偏好设置条 -->
-    <view class="ink-box prefs-card">
-      <block v-if="!isCharadesOnly">
-        <view class="profile-row">
-          <!-- #ifdef MP-WEIXIN -->
-          <button
-            class="wx-avatar-btn"
-            open-type="chooseAvatar"
-            @chooseavatar="onChooseMyAvatar"
-          >
-            <image
-              v-if="appStore.avatarUrl"
-              class="wx-avatar-img"
-              :src="appStore.avatarUrl"
-              mode="aspectFill"
-            />
-            <view v-else class="wx-avatar-placeholder">👤</view>
-            <view class="wx-avatar-badge">换</view>
-          </button>
-          <view class="profile-info">
-            <text class="prefs-label">我的微信名片（计分头像与署名）</text>
-            <input
-              class="nick-input-full"
-              type="nickname"
-              :value="appStore.nickname === '我' ? '' : appStore.nickname"
-              :maxlength="12"
-              placeholder="点此获取微信昵称"
-              @blur="onNicknameBlur"
-              @change="onNicknameBlur"
-            />
-          </view>
-          <!-- #endif -->
-          <!-- #ifndef MP-WEIXIN -->
-          <view class="wx-avatar-btn" @tap="onCyclePresetAvatar">
-            <image
-              v-if="appStore.avatarUrl"
-              class="wx-avatar-img"
-              :src="appStore.avatarUrl"
-              mode="aspectFill"
-            />
-            <view v-else class="wx-avatar-placeholder">🎲</view>
-            <view class="wx-avatar-badge">换</view>
-          </view>
-          <view class="profile-info">
-            <text class="prefs-label">我的玩家名片（点头像切换 · 计分署名）</text>
-            <input
-              class="nick-input-full"
-              type="text"
-              :value="appStore.nickname === '我' ? '' : appStore.nickname"
-              :maxlength="12"
-              placeholder="输入你的昵称（如：大云）"
-              @blur="onNicknameBlur"
-              @confirm="onNicknameBlur"
-            />
-          </view>
-          <!-- #endif -->
-        </view>
-        <view class="prefs-divider"></view>
-      </block>
-      <view class="prefs-toggles">
-        <view
-          class="pref-chip"
-          :class="{ 'pref-chip-on': appStore.soundEnabled }"
-          @tap="onToggleSound"
-        >
-          🔊 音效 {{ appStore.soundEnabled ? '开' : '关' }}
-        </view>
-        <view
-          class="pref-chip"
-          :class="{ 'pref-chip-on': appStore.vibrateEnabled }"
-          @tap="onToggleVibrate"
-        >
-          📳 震动 {{ appStore.vibrateEnabled ? '开' : '关' }}
-        </view>
-      </view>
-    </view>
-
     <!-- #ifdef H5 -->
     <!-- 手机浏览器添加到桌面提示条（已安装为 PWA 或主动关闭后不再展示） -->
     <view v-if="showPwaHint" class="pwa-tip-bar">
@@ -160,14 +92,19 @@
       </view>
       <view class="pwa-tip-close" @tap.stop="onDismissPwaHint">✕</view>
     </view>
+
+    <!-- 网页版底部极简离线 APK 下载入口（仅浏览器展示，原生 APK 壳内隐藏） -->
+    <view v-if="isWebBrowser" class="web-footer">
+      <text class="web-footer-link" @tap="onOpenDownloadPage">📱 Android 离线安装包下载 ↗</text>
+    </view>
     <!-- #endif -->
 
-    <!-- 跨网云同步配置弹窗（支持 uniCloud 支付宝云免费版 & MemFire/Supabase） -->
+    <!-- 跨网云同步配置弹窗（支持 uniCloud 支付宝云免费版、微信云开发 & Supabase/MemFire） -->
     <view v-if="showCloudModal" class="modal-mask" @tap="showCloudModal = false">
       <view class="ink-box modal-card" @tap.stop>
         <text class="modal-title">跨网云同步配置</text>
         <text class="modal-desc">
-          面对面同 Wi-Fi 聚会可直接使用计分板内的「局域网联机」（免配置 ¥0）。如需跨 4G/5G 联机，推荐配置免费的支付宝云。
+          网页版推荐直接配置 Supabase（免备案、实时同步）；微信小程序推荐微信云开发或支付宝云。
         </text>
 
         <!-- 服务商切换 -->
@@ -287,7 +224,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
-import { onShareAppMessage, onShow } from '@dcloudio/uni-app';
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import { IS_CHARADES_ONLY_RELEASE, TOOL_REGISTRY } from '@/config/tools';
 import { useAppStore } from '@/shared/stores/app';
 import { playSound, triggerVibrate } from '@/shared/utils/audio';
@@ -297,7 +234,6 @@ import {
   isStandalonePWA,
   lockScreenOrientation
 } from '@/shared/utils/platform';
-import { processWechatAvatar } from '@/shared/utils/wechatProfile';
 import { readStorage, writeStorage } from '@/shared/utils/storage';
 import {
   getActiveCloudProviderLabel,
@@ -320,31 +256,15 @@ const POLL_PRESETS = [
 
 const PWA_HINT_DISMISSED_KEY = 'playbox_pwa_hint_dismissed_v1';
 
-const PRESET_AVATARS = [
-  { emoji: '🦊', bg: '#FFD233' },
-  { emoji: '🐼', bg: '#E2E8F0' },
-  { emoji: '🦁', bg: '#FDBA74' },
-  { emoji: '🐸', bg: '#6EE7B7' },
-  { emoji: '🐙', bg: '#F9A8D4' },
-  { emoji: '🦄', bg: '#C4B5FD' },
-  { emoji: '🐧', bg: '#93C5FD' },
-  { emoji: '🐱', bg: '#FDE68A' }
-];
-
-function makeAvatarDataUri(emoji: string, bg: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="40" fill="${bg}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-size="42">${emoji}</text></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-}
-
 const appStore = useAppStore();
 const isCharadesOnly = IS_CHARADES_ONLY_RELEASE;
 const tools = TOOL_REGISTRY.filter((t) => t.enabled);
 
+const isWebBrowser = ref(isH5Browser());
 const isIosWeb = ref(isIOSBrowser());
 const showPwaHint = ref(false);
 const canPromptInstall = ref(false);
 let deferredInstallPrompt: { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null = null;
-let presetAvatarIndex = 0;
 
 // #ifdef H5
 if (isH5Browser() && typeof window !== 'undefined') {
@@ -373,7 +293,7 @@ if (isH5Browser() && typeof window !== 'undefined') {
 
 const latestSession = ref<ScoreSession | null>(null);
 const cloudConfigured = ref(false);
-const cloudPillText = ref('云同步配置');
+const cloudPillText = ref('云同步');
 const showCloudModal = ref(false);
 const testingCloud = ref(false);
 const cloudForm = reactive<{
@@ -403,8 +323,73 @@ function refreshState() {
   }
   const cfg = getCloudSyncConfig();
   cloudConfigured.value = isCloudSyncConfigured(cfg);
-  cloudPillText.value = cloudConfigured.value ? getActiveCloudProviderLabel(cfg) : '云同步配置';
+  cloudPillText.value = cloudConfigured.value ? getActiveCloudProviderLabel(cfg) : '云同步';
 }
+
+/**
+ * 支持分享直达链接：https://.../?room=849201 或 ?r=849201 或 ?snapshot=...
+ * 打开网页直接落入对应计分房间，免去手输房间号
+ */
+function handleIncomingRoomInvite(options?: Record<string, unknown>) {
+  if (isCharadesOnly) return;
+  let room = String(options?.room || options?.r || options?.roomCode || '').trim();
+  let syncMode = String(options?.syncMode || '').trim();
+  let snapshot = String(options?.snapshot || '').trim();
+
+  // #ifdef H5
+  if (typeof window !== 'undefined' && window.location.search) {
+    const params = new URLSearchParams(window.location.search);
+    if (!room) {
+      room = (params.get('room') || params.get('r') || params.get('roomCode') || '').trim();
+    }
+    if (!syncMode) {
+      syncMode = (params.get('syncMode') || '').trim();
+    }
+    if (!snapshot) {
+      snapshot = (params.get('snapshot') || '').trim();
+    }
+    if (room || snapshot) {
+      // 清理地址栏查询参数，避免从计分板点返回大厅时重复跳转
+      params.delete('room');
+      params.delete('r');
+      params.delete('roomCode');
+      params.delete('syncMode');
+      params.delete('snapshot');
+      const rest = params.toString();
+      const nextUrl = `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`;
+      try {
+        window.history.replaceState(null, '', nextUrl);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  // #endif
+
+  if (room) {
+    const query: string[] = [`roomCode=${encodeURIComponent(room)}`];
+    if (syncMode === 'cloud' || syncMode === 'lan') {
+      query.push(`syncMode=${syncMode}`);
+    }
+    if (snapshot) {
+      query.push(`snapshot=${encodeURIComponent(snapshot)}`);
+    }
+    uni.navigateTo({
+      url: `/packages/scoreboard/pages/board/index?${query.join('&')}`
+    });
+    return;
+  }
+
+  if (snapshot) {
+    uni.navigateTo({
+      url: `/packages/scoreboard/pages/board/index?snapshot=${encodeURIComponent(snapshot)}`
+    });
+  }
+}
+
+onLoad((options) => {
+  handleIncomingRoomInvite(options as Record<string, unknown> | undefined);
+});
 
 onShow(() => {
   lockScreenOrientation('portrait');
@@ -426,18 +411,12 @@ function onResumeLatest() {
   });
 }
 
-function onNicknameBlur(e: { detail: { value: string } }) {
-  const val = (e.detail?.value || '').trim();
-  if (val) {
-    appStore.setNickname(val);
+function onOpenDownloadPage() {
+  // #ifdef H5
+  if (typeof window !== 'undefined') {
+    window.location.href = './download/';
   }
-}
-
-function onCyclePresetAvatar() {
-  const item = PRESET_AVATARS[presetAvatarIndex % PRESET_AVATARS.length];
-  presetAvatarIndex += 1;
-  appStore.setAvatarUrl(makeAvatarDataUri(item.emoji, item.bg));
-  triggerVibrate('tap', appStore.vibrateEnabled);
+  // #endif
 }
 
 async function onTriggerPwaInstall() {
@@ -461,26 +440,18 @@ function onDismissPwaHint() {
   writeStorage(PWA_HINT_DISMISSED_KEY, true);
 }
 
-async function onChooseMyAvatar(e: { detail?: { avatarUrl?: string } }) {
-  const raw = e?.detail?.avatarUrl;
-  if (!raw) return;
-  const saved = await processWechatAvatar(raw);
-  if (saved) {
-    appStore.setAvatarUrl(saved);
-    uni.showToast({ title: '已同步微信头像', icon: 'success' });
-  }
-}
-
 function onToggleSound() {
   const next = !appStore.soundEnabled;
   appStore.setSoundEnabled(next);
   if (next) playSound('countdown', true);
+  uni.showToast({ title: next ? '音效已开启' : '音效已关闭', icon: 'none', duration: 900 });
 }
 
 function onToggleVibrate() {
   const next = !appStore.vibrateEnabled;
   appStore.setVibrateEnabled(next);
   triggerVibrate('tap', next);
+  uni.showToast({ title: next ? '震动已开启' : '震动已关闭', icon: 'none', duration: 900 });
 }
 
 function openCloudModal() {
@@ -529,7 +500,7 @@ function onSaveCloudConfig() {
       ? '已启用微信云开发实时同步'
       : cloudForm.provider === 'unicloud'
         ? '已启用支付宝云省额度同步'
-        : '已启用 MemFire/Supabase 同步';
+        : '已启用 Supabase / MemFire 同步';
   uni.showToast({
     title: cloudConfigured.value ? providerToast : '已切换为纯本地 / 局域网模式',
     icon: 'none'
@@ -547,10 +518,10 @@ onShareAppMessage(() => ({
 <style scoped>
 .hub-page {
   min-height: 100vh;
-  padding: calc(env(safe-area-inset-top) + 44px) 18px calc(env(safe-area-inset-bottom) + 28px);
+  padding: calc(env(safe-area-inset-top) + 44px) 18px calc(env(safe-area-inset-bottom) + 22px);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .hub-header {
@@ -563,6 +534,7 @@ onShareAppMessage(() => ({
 .brand-wrap {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .brand-badge {
@@ -574,11 +546,11 @@ onShareAppMessage(() => ({
   letter-spacing: 1px;
   padding: 2px 8px;
   border-radius: 999px;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 
 .brand-name {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 900;
   line-height: 1.1;
   color: #1A1A2E;
@@ -586,22 +558,53 @@ onShareAppMessage(() => ({
 
 .brand-desc {
   margin-top: 4px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: #5C5E74;
+}
+
+.header-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  flex-shrink: 0;
+  margin-top: 22px;
+}
+
+.header-icons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icon-toggle {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 2px solid #1A1A2E;
+  box-shadow: 0 2px 0 #1A1A2E;
+  background-color: #F4F1E8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+
+.icon-toggle-on {
+  background-color: #D1FAE5;
 }
 
 .cloud-pill {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
+  gap: 5px;
+  padding: 5px 10px;
   border: 2px solid #1A1A2E;
   border-radius: 999px;
   background-color: #FFFFFF;
   box-shadow: 0 2px 0 #1A1A2E;
   flex-shrink: 0;
-  margin-top: 24px;
 }
 
 .dot {
@@ -625,7 +628,7 @@ onShareAppMessage(() => ({
 }
 
 .resume-card {
-  padding: 14px 16px;
+  padding: 13px 15px;
   background-color: #1A1A2E;
   color: #FFFBF0;
   display: flex;
@@ -637,7 +640,7 @@ onShareAppMessage(() => ({
 .resume-left {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -648,7 +651,7 @@ onShareAppMessage(() => ({
 }
 
 .resume-title {
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 900;
   color: #FFFFFF;
   overflow: hidden;
@@ -672,57 +675,39 @@ onShareAppMessage(() => ({
   flex-shrink: 0;
 }
 
-.section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-top: 2px;
-}
-
-.section-title {
-  font-size: 16px;
-  font-weight: 900;
-}
-
-.section-sub {
-  font-size: 11.5px;
-  font-weight: 700;
-  color: #5C5E74;
-}
-
 .tool-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 13px;
 }
 
 .tool-card {
   border: 2.5px solid #1A1A2E;
   border-radius: 20px;
   box-shadow: 0 4px 0 #1A1A2E;
-  padding: 18px 18px 16px;
+  padding: 16px 17px 15px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .tool-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 
 .tool-icon-box {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
   background-color: rgba(255, 255, 255, 0.85);
   border: 2px solid #1A1A2E;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 25px;
+  font-size: 24px;
 }
 
 .tool-badge {
@@ -751,142 +736,6 @@ onShareAppMessage(() => ({
   font-weight: 600;
   line-height: 1.45;
   color: rgba(26, 26, 46, 0.72);
-}
-
-.coming-box {
-  border: 2px dashed #C7C2B4;
-  border-radius: 16px;
-  padding: 14px 16px;
-  background-color: rgba(255, 255, 255, 0.55);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  text-align: center;
-}
-
-.coming-title {
-  font-size: 13px;
-  font-weight: 900;
-  color: #5C5E74;
-}
-
-.coming-sub {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #82849A;
-}
-
-.prefs-card {
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.profile-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.wx-avatar-btn {
-  position: relative;
-  width: 50px;
-  height: 50px;
-  padding: 0;
-  margin: 0;
-  border-radius: 50%;
-  border: 2px solid #1A1A2E;
-  background-color: #FFFBF0;
-  overflow: visible;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  line-height: 1;
-}
-
-.wx-avatar-btn::after {
-  border: none;
-}
-
-.wx-avatar-img {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-}
-
-.wx-avatar-placeholder {
-  font-size: 22px;
-}
-
-.wx-avatar-badge {
-  position: absolute;
-  right: -3px;
-  bottom: -2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background-color: #FFD233;
-  border: 1.5px solid #1A1A2E;
-  font-size: 9.5px;
-  font-weight: 900;
-  color: #1A1A2E;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.profile-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.prefs-label {
-  font-size: 12px;
-  font-weight: 800;
-  color: #5C5E74;
-}
-
-.nick-input-full {
-  width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  background-color: #FFFBF0;
-  border: 2px solid #1A1A2E;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 800;
-}
-
-.prefs-divider {
-  height: 1px;
-  background-color: #ECE7DA;
-}
-
-.prefs-toggles {
-  display: flex;
-  gap: 10px;
-}
-
-.pref-chip {
-  flex: 1;
-  text-align: center;
-  padding: 8px 6px;
-  border-radius: 10px;
-  border: 2px solid #1A1A2E;
-  background-color: #F4F1E8;
-  color: #5C5E74;
-  font-size: 12.5px;
-  font-weight: 800;
-}
-
-.pref-chip-on {
-  background-color: #D1FAE5;
-  color: #065F46;
 }
 
 .modal-mask {
@@ -1017,11 +866,12 @@ onShareAppMessage(() => ({
 
 /* #ifdef H5 */
 .hub-page {
-  padding-top: calc(env(safe-area-inset-top) + 18px);
+  min-height: 100dvh;
+  padding-top: calc(env(safe-area-inset-top) + 16px);
 }
 
-.cloud-pill {
-  margin-top: 6px;
+.header-right {
+  margin-top: 2px;
 }
 
 .pwa-tip-bar {
@@ -1060,6 +910,21 @@ onShareAppMessage(() => ({
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.web-footer {
+  margin-top: auto;
+  padding-top: 4px;
+  display: flex;
+  justify-content: center;
+}
+
+.web-footer-link {
+  font-size: 12px;
+  font-weight: 800;
+  color: #5C5E74;
+  padding: 6px 12px;
+  border-radius: 999px;
 }
 /* #endif */
 </style>

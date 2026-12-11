@@ -245,7 +245,7 @@
             <a id="hero-primary-btn" class="btn btn-primary" href="#download">
               <span id="hero-primary-label">下载 Android 体验版 APK</span>
             </a>
-            <a class="btn btn-yellow" href="./h5/">🌐 网页版直接玩（iOS/免安装）</a>
+            <a class="btn btn-yellow" href="../">🌐 网页版直接玩（iOS/免安装）</a>
           </div>
           <div class="hero-meta">
             <span id="hero-detect-os">正在识别设备…</span>
@@ -334,7 +334,7 @@
             <span class="meta-chip">零安装 · 随版本自动更新</span>
           </div>
           <div class="dl-actions">
-            <a class="btn btn-yellow" href="./h5/">立即打开在线版 →</a>
+            <a class="btn btn-yellow" href="../">立即打开在线版 →</a>
           </div>
         </article>
       </div>
@@ -416,7 +416,7 @@
   <script>
     (function () {
       const REPO = "dayun25/charades-miniprogram";
-      const PAGES_MIRROR_MANIFEST = "./downloads/manifest.json";
+      const PAGES_MIRROR_MANIFEST = "../downloads/manifest.json";
       const RELEASES_LATEST_API = `https://api.github.com/repos/${REPO}/releases/latest`;
       const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=6`;
       const RELEASES_PAGE_URL = `https://github.com/${REPO}/releases`;
@@ -483,9 +483,21 @@
         }[key] || "本站同源直链";
       }
 
+      function resolveSiteAssetUrl(raw) {
+        if (!raw) return "";
+        if (/^https?:\/\//i.test(raw)) return raw;
+        try {
+          const siteRoot = new URL("../", location.href);
+          return new URL(raw.replace(/^\.\//, ""), siteRoot).href;
+        } catch {
+          return raw;
+        }
+      }
+
       function getAssetSourceUrl(asset, sourceKey) {
         if (!asset) return "";
         const isHttp = location.protocol === "http:" || location.protocol === "https:";
+        const sameOriginUrl = isHttp && asset.mirror_url ? resolveSiteAssetUrl(asset.mirror_url) : "";
         const mirrors = Array.isArray(asset.mirror_urls) && asset.mirror_urls.length
           ? asset.mirror_urls.filter((u) => typeof u === "string" && /^https:\/\//i.test(u))
           : (asset.browser_download_url && /^https:\/\/github\.com\//i.test(asset.browser_download_url)
@@ -495,8 +507,8 @@
         if (key === "mirror_0" && mirrors[0]) return mirrors[0];
         if (key === "mirror_1" && mirrors[1]) return mirrors[1];
         if (key === "github" && asset.browser_download_url) return asset.browser_download_url;
-        if (key === "pages" && isHttp && asset.mirror_url) return asset.mirror_url;
-        if (isHttp && asset.mirror_url) return asset.mirror_url;
+        if (key === "pages" && sameOriginUrl) return sameOriginUrl;
+        if (sameOriginUrl) return sameOriginUrl;
         return mirrors[0] || asset.browser_download_url || "";
       }
 
@@ -624,14 +636,14 @@
             heroBtn.setAttribute("download", apk.name);
             heroLabel.textContent = `下载 Android 体验版 (${formatMB(apk.size)})`;
           } else {
-            heroBtn.href = "./h5/";
+            heroBtn.href = "../";
             heroBtn.removeAttribute("download");
             heroLabel.textContent = "立即打开在线体验版";
           }
         } else {
           verEl.textContent = `${tag} · 等待上传 APK`;
           if (os !== "android") {
-            heroBtn.href = "./h5/";
+            heroBtn.href = "../";
             heroLabel.textContent = "立即打开在线体验版";
           }
         }

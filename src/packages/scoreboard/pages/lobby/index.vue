@@ -33,10 +33,18 @@
           />
           <view v-else class="host-avatar-empty">👤</view>
           <view class="host-info">
+            <!-- #ifdef MP-WEIXIN -->
             <text class="host-name">
               {{ appStore.nickname && appStore.nickname !== '我' ? appStore.nickname : '点击获取微信头像和昵称' }}
             </text>
             <text class="host-sub">开局后将展示你的微信信息，好友点分享卡片即可加入</text>
+            <!-- #endif -->
+            <!-- #ifndef MP-WEIXIN -->
+            <text class="host-name">
+              {{ appStore.nickname && appStore.nickname !== '我' ? appStore.nickname : '点击设置你的玩家昵称' }}
+            </text>
+            <text class="host-sub">开局后将展示你的昵称与头像，好友点分享链接即可加入</text>
+            <!-- #endif -->
           </view>
         </view>
         <text class="host-action">{{ appStore.hasWechatProfile ? '更换' : '获取 →' }}</text>
@@ -174,9 +182,10 @@
         </view>
       </view>
     </view>
-    <!-- 微信官方「头像昵称填写」半屏弹窗 -->
+    <!-- 头像昵称填写半屏弹窗 -->
     <view v-if="showWechatAuth" class="wx-sheet-mask" @tap="showWechatAuth = false">
       <view class="ink-box wx-sheet-card" @tap.stop>
+        <!-- #ifdef MP-WEIXIN -->
         <view class="wx-sheet-head">
           <text class="wx-sheet-title">获取微信头像和昵称</text>
           <view class="wx-sheet-close" @tap="showWechatAuth = false">✕</view>
@@ -214,13 +223,49 @@
             @change="onAuthNicknameBlur"
           />
         </view>
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <view class="wx-sheet-head">
+          <text class="wx-sheet-title">设置我的玩家名片</text>
+          <view class="wx-sheet-close" @tap="showWechatAuth = false">✕</view>
+        </view>
+        <text class="wx-sheet-desc">
+          用于计分卡片展示与多人联机同步，点击头像可随机换萌趣图标。
+        </text>
+
+        <view class="wx-sheet-row">
+          <text class="wx-row-label">头像</text>
+          <view class="wx-choose-avatar-btn" @tap="onCycleAuthAvatar">
+            <image
+              v-if="authAvatar"
+              class="wx-choose-avatar-img"
+              :src="authAvatar"
+              mode="aspectFill"
+            />
+            <text v-else class="wx-choose-avatar-tip">点此换一个萌趣头像</text>
+          </view>
+        </view>
+
+        <view class="wx-sheet-row">
+          <text class="wx-row-label">昵称</text>
+          <input
+            v-model="authNickname"
+            class="wx-nick-input"
+            type="text"
+            placeholder="输入你的昵称（如：大云）"
+            :maxlength="12"
+            @blur="onAuthNicknameBlur"
+            @confirm="onAuthNicknameBlur"
+          />
+        </view>
+        <!-- #endif -->
 
         <view class="wx-sheet-actions">
           <view class="ink-btn wx-btn-skip" hover-class="ink-btn-hover" @tap="onSkipWechatAuth">
             {{ pendingAction === 'profile' ? '取消' : '跳过直接开局' }}
           </view>
           <view class="ink-btn ink-btn-primary wx-btn-ok" hover-class="ink-btn-hover" @tap="onConfirmWechatAuth">
-            {{ pendingAction === 'profile' ? '保存微信信息' : '确认并开局' }}
+            {{ pendingAction === 'profile' ? '保存名片' : '确认并开局' }}
           </view>
         </view>
       </view>
@@ -233,6 +278,7 @@ import { computed, ref } from 'vue';
 import { onHide, onShareAppMessage, onShow, onUnload } from '@dcloudio/uni-app';
 import { useAppStore } from '@/shared/stores/app';
 import { triggerVibrate } from '@/shared/utils/audio';
+import { nextPresetAvatarUri } from '@/shared/utils/avatars';
 import { processWechatAvatar } from '@/shared/utils/wechatProfile';
 import { useScoreboardStore } from '../../store';
 import { startLanRoomDiscovery } from '../../sync/lanUdp';
@@ -500,6 +546,11 @@ function formatRelativeTime(ts: number): string {
   return `${Math.floor(diffHr / 24)}天前`;
 }
 
+function onCycleAuthAvatar() {
+  authAvatar.value = nextPresetAvatarUri();
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
 function onBackHub() {
   uni.navigateBack({
     fail() {
@@ -522,6 +573,13 @@ onShareAppMessage(() => ({
   flex-direction: column;
   gap: 14px;
 }
+
+/* #ifdef H5 */
+.lobby-page {
+  min-height: 100dvh;
+  padding-top: calc(env(safe-area-inset-top) + 14px);
+}
+/* #endif */
 
 .top-bar {
   display: flex;
