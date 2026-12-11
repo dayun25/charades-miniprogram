@@ -71,6 +71,7 @@
     <view class="ink-box prefs-card">
       <block v-if="!isCharadesOnly">
         <view class="profile-row">
+          <!-- #ifdef MP-WEIXIN -->
           <button
             class="wx-avatar-btn"
             open-type="chooseAvatar"
@@ -97,6 +98,31 @@
               @change="onNicknameBlur"
             />
           </view>
+          <!-- #endif -->
+          <!-- #ifndef MP-WEIXIN -->
+          <view class="wx-avatar-btn" @tap="onCyclePresetAvatar">
+            <image
+              v-if="appStore.avatarUrl"
+              class="wx-avatar-img"
+              :src="appStore.avatarUrl"
+              mode="aspectFill"
+            />
+            <view v-else class="wx-avatar-placeholder">🎲</view>
+            <view class="wx-avatar-badge">换</view>
+          </view>
+          <view class="profile-info">
+            <text class="prefs-label">我的玩家名片（点头像切换 · 计分署名）</text>
+            <input
+              class="nick-input-full"
+              type="text"
+              :value="appStore.nickname === '我' ? '' : appStore.nickname"
+              :maxlength="12"
+              placeholder="输入你的昵称（如：大云）"
+              @blur="onNicknameBlur"
+              @confirm="onNicknameBlur"
+            />
+          </view>
+          <!-- #endif -->
         </view>
         <view class="prefs-divider"></view>
       </block>
@@ -118,6 +144,24 @@
       </view>
     </view>
 
+    <!-- #ifdef H5 -->
+    <!-- 手机浏览器添加到桌面提示条（已安装为 PWA 或主动关闭后不再展示） -->
+    <view v-if="showPwaHint" class="pwa-tip-bar">
+      <view class="pwa-tip-main" @tap="onTriggerPwaInstall">
+        <text class="pwa-tip-txt">
+          {{
+            canPromptInstall
+              ? '📲 一键添加到手机桌面，全屏秒开无地址栏'
+              : isIosWeb
+                ? '📲 点底部「分享 → 添加到主屏幕」，全屏畅玩像原生 App'
+                : '📲 点浏览器菜单「添加到主屏幕」，全屏秒开可离线玩'
+          }}
+        </text>
+      </view>
+      <view class="pwa-tip-close" @tap.stop="onDismissPwaHint">✕</view>
+    </view>
+    <!-- #endif -->
+
     <!-- 跨网云同步配置弹窗（支持 uniCloud 支付宝云免费版 & MemFire/Supabase） -->
     <view v-if="showCloudModal" class="modal-mask" @tap="showCloudModal = false">
       <view class="ink-box modal-card" @tap.stop>
@@ -133,14 +177,21 @@
             :class="{ 'provider-tab-on': cloudForm.provider === 'unicloud' }"
             @tap="cloudForm.provider = 'unicloud'"
           >
-            支付宝云（免费推荐）
+            支付宝云
+          </view>
+          <view
+            class="provider-tab"
+            :class="{ 'provider-tab-on': cloudForm.provider === 'wxcloud' }"
+            @tap="cloudForm.provider = 'wxcloud'"
+          >
+            微信云开发
           </view>
           <view
             class="provider-tab"
             :class="{ 'provider-tab-on': cloudForm.provider === 'memfire' }"
             @tap="cloudForm.provider = 'memfire'"
           >
-            MemFire / Supabase
+            Supabase
           </view>
         </view>
 
@@ -178,14 +229,29 @@
           </view>
         </block>
 
-        <!-- MemFire / Supabase 配置 -->
+        <!-- 微信云开发配置 -->
+        <block v-else-if="cloudForm.provider === 'wxcloud'">
+          <view class="field-group">
+            <text class="field-label">云开发环境 ID（免配合法域名 · 原生 watch 实时推送）</text>
+            <input
+              v-model="cloudForm.wxcloudEnvId"
+              class="field-input"
+              placeholder="例如 cloud1-xxxxxxxx"
+            />
+          </view>
+          <text class="modal-desc">
+            只需在微信开发者工具「云开发」新建集合 score_rooms，并将安全规则设为 {"read": true, "write": true}，无需写云函数、无需备案域名。
+          </text>
+        </block>
+
+        <!-- Supabase / MemFire 配置 -->
         <block v-else>
           <view class="field-group">
-            <text class="field-label">项目 URL（MemFire 或 Supabase 地址）</text>
+            <text class="field-label">项目 URL（支持原版 Supabase 或 MemFire Cloud）</text>
             <input
               v-model="cloudForm.memfireUrl"
               class="field-input"
-              placeholder="https://xxxxx.memfiredb.com"
+              placeholder="https://xxxxx.supabase.co"
             />
           </view>
           <view class="field-group">
@@ -197,19 +263,18 @@
               :maxlength="512"
             />
           </view>
+          <text class="modal-desc">
+            浏览器 H5 / Android App 可直接连接海外原版 Supabase（免微信域名白名单），建表 SQL 见项目 docs/memfire_setup.sql。
+          </text>
         </block>
 
         <view class="modal-actions">
           <view
-            v-if="cloudForm.provider === 'unicloud'"
             class="ink-btn modal-btn"
             hover-class="ink-btn-hover"
-            @tap="onTestUniCloud"
+            @tap="onTestCloudConnection"
           >
             {{ testingCloud ? '测试中…' : '测试连接' }}
-          </view>
-          <view v-else class="ink-btn modal-btn" hover-class="ink-btn-hover" @tap="showCloudModal = false">
-            取消
           </view>
           <view class="ink-btn ink-btn-primary modal-btn-ok" hover-class="ink-btn-hover" @tap="onSaveCloudConfig">
             保存配置
@@ -226,9 +291,14 @@ import { onShareAppMessage, onShow } from '@dcloudio/uni-app';
 import { IS_CHARADES_ONLY_RELEASE, TOOL_REGISTRY } from '@/config/tools';
 import { useAppStore } from '@/shared/stores/app';
 import { playSound, triggerVibrate } from '@/shared/utils/audio';
-import { lockScreenOrientation } from '@/shared/utils/platform';
+import {
+  isH5Browser,
+  isIOSBrowser,
+  isStandalonePWA,
+  lockScreenOrientation
+} from '@/shared/utils/platform';
 import { processWechatAvatar } from '@/shared/utils/wechatProfile';
-import { readStorage } from '@/shared/utils/storage';
+import { readStorage, writeStorage } from '@/shared/utils/storage';
 import {
   getActiveCloudProviderLabel,
   getCloudSyncConfig,
@@ -236,7 +306,9 @@ import {
   saveCloudSyncConfig,
   type CloudProvider
 } from '@/shared/utils/cloudConfig';
+import { testMemfireConnection } from '@/packages/scoreboard/sync/memfire';
 import { testUniCloudEndpoint } from '@/packages/scoreboard/sync/unicloud';
+import { testWxCloudConnection } from '@/packages/scoreboard/sync/wxcloud';
 import type { ScoreSession } from '@/packages/scoreboard/types';
 
 const POLL_PRESETS = [
@@ -246,9 +318,58 @@ const POLL_PRESETS = [
   { sec: 0, label: '仅手动' }
 ];
 
+const PWA_HINT_DISMISSED_KEY = 'playbox_pwa_hint_dismissed_v1';
+
+const PRESET_AVATARS = [
+  { emoji: '🦊', bg: '#FFD233' },
+  { emoji: '🐼', bg: '#E2E8F0' },
+  { emoji: '🦁', bg: '#FDBA74' },
+  { emoji: '🐸', bg: '#6EE7B7' },
+  { emoji: '🐙', bg: '#F9A8D4' },
+  { emoji: '🦄', bg: '#C4B5FD' },
+  { emoji: '🐧', bg: '#93C5FD' },
+  { emoji: '🐱', bg: '#FDE68A' }
+];
+
+function makeAvatarDataUri(emoji: string, bg: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="40" fill="${bg}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-size="42">${emoji}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 const appStore = useAppStore();
 const isCharadesOnly = IS_CHARADES_ONLY_RELEASE;
 const tools = TOOL_REGISTRY.filter((t) => t.enabled);
+
+const isIosWeb = ref(isIOSBrowser());
+const showPwaHint = ref(false);
+const canPromptInstall = ref(false);
+let deferredInstallPrompt: { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null = null;
+let presetAvatarIndex = 0;
+
+// #ifdef H5
+if (isH5Browser() && typeof window !== 'undefined') {
+  const dismissed = readStorage<boolean>(PWA_HINT_DISMISSED_KEY, false);
+  const isTouchMobile =
+    isIOSBrowser() || /Android|Mobile/i.test(navigator.userAgent || '');
+  showPwaHint.value = !dismissed && isTouchMobile && !isStandalonePWA();
+  window.addEventListener('beforeinstallprompt', (e: Event) => {
+    e.preventDefault();
+    deferredInstallPrompt = e as unknown as {
+      prompt: () => Promise<void>;
+      userChoice: Promise<{ outcome: string }>;
+    };
+    canPromptInstall.value = true;
+    if (!readStorage<boolean>(PWA_HINT_DISMISSED_KEY, false) && !isStandalonePWA()) {
+      showPwaHint.value = true;
+    }
+  });
+  window.addEventListener('appinstalled', () => {
+    showPwaHint.value = false;
+    canPromptInstall.value = false;
+    deferredInstallPrompt = null;
+  });
+}
+// #endif
 
 const latestSession = ref<ScoreSession | null>(null);
 const cloudConfigured = ref(false);
@@ -260,6 +381,7 @@ const cloudForm = reactive<{
   unicloudEndpoint: string;
   unicloudToken: string;
   pollIntervalSec: number;
+  wxcloudEnvId: string;
   memfireUrl: string;
   memfireAnonKey: string;
 }>({
@@ -267,6 +389,7 @@ const cloudForm = reactive<{
   unicloudEndpoint: '',
   unicloudToken: '',
   pollIntervalSec: 12,
+  wxcloudEnvId: '',
   memfireUrl: '',
   memfireAnonKey: ''
 });
@@ -310,6 +433,34 @@ function onNicknameBlur(e: { detail: { value: string } }) {
   }
 }
 
+function onCyclePresetAvatar() {
+  const item = PRESET_AVATARS[presetAvatarIndex % PRESET_AVATARS.length];
+  presetAvatarIndex += 1;
+  appStore.setAvatarUrl(makeAvatarDataUri(item.emoji, item.bg));
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
+async function onTriggerPwaInstall() {
+  if (deferredInstallPrompt) {
+    try {
+      await deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        showPwaHint.value = false;
+      }
+      deferredInstallPrompt = null;
+      canPromptInstall.value = false;
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function onDismissPwaHint() {
+  showPwaHint.value = false;
+  writeStorage(PWA_HINT_DISMISSED_KEY, true);
+}
+
 async function onChooseMyAvatar(e: { detail?: { avatarUrl?: string } }) {
   const raw = e?.detail?.avatarUrl;
   if (!raw) return;
@@ -338,15 +489,21 @@ function openCloudModal() {
   cloudForm.unicloudEndpoint = cfg.unicloudEndpoint;
   cloudForm.unicloudToken = cfg.unicloudToken;
   cloudForm.pollIntervalSec = cfg.pollIntervalSec;
+  cloudForm.wxcloudEnvId = cfg.wxcloudEnvId;
   cloudForm.memfireUrl = cfg.memfireUrl;
   cloudForm.memfireAnonKey = cfg.memfireAnonKey;
   showCloudModal.value = true;
 }
 
-async function onTestUniCloud() {
+async function onTestCloudConnection() {
   if (testingCloud.value) return;
   testingCloud.value = true;
-  const res = await testUniCloudEndpoint(cloudForm.unicloudEndpoint, cloudForm.unicloudToken);
+  const res =
+    cloudForm.provider === 'wxcloud'
+      ? await testWxCloudConnection(cloudForm.wxcloudEnvId)
+      : cloudForm.provider === 'memfire'
+        ? await testMemfireConnection(cloudForm.memfireUrl, cloudForm.memfireAnonKey)
+        : await testUniCloudEndpoint(cloudForm.unicloudEndpoint, cloudForm.unicloudToken);
   testingCloud.value = false;
   uni.showToast({
     title: res.message,
@@ -361,15 +518,20 @@ function onSaveCloudConfig() {
     unicloudEndpoint: cloudForm.unicloudEndpoint,
     unicloudToken: cloudForm.unicloudToken,
     pollIntervalSec: cloudForm.pollIntervalSec,
+    wxcloudEnvId: cloudForm.wxcloudEnvId,
     memfireUrl: cloudForm.memfireUrl,
     memfireAnonKey: cloudForm.memfireAnonKey
   });
   refreshState();
   showCloudModal.value = false;
+  const providerToast =
+    cloudForm.provider === 'wxcloud'
+      ? '已启用微信云开发实时同步'
+      : cloudForm.provider === 'unicloud'
+        ? '已启用支付宝云省额度同步'
+        : '已启用 MemFire/Supabase 同步';
   uni.showToast({
-    title: cloudConfigured.value
-      ? `已启用${cloudForm.provider === 'unicloud' ? '支付宝云省额度同步' : 'MemFire/Supabase 同步'}`
-      : '已切换为纯本地 / 局域网模式',
+    title: cloudConfigured.value ? providerToast : '已切换为纯本地 / 局域网模式',
     icon: 'none'
   });
 }
@@ -852,4 +1014,52 @@ onShareAppMessage(() => ({
   height: 40px;
   font-size: 13.5px;
 }
+
+/* #ifdef H5 */
+.hub-page {
+  padding-top: calc(env(safe-area-inset-top) + 18px);
+}
+
+.cloud-pill {
+  margin-top: 6px;
+}
+
+.pwa-tip-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 2px solid #1A1A2E;
+  border-radius: 14px;
+  background-color: #FEF3C7;
+  box-shadow: 0 3px 0 #1A1A2E;
+}
+
+.pwa-tip-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.pwa-tip-txt {
+  font-size: 12px;
+  font-weight: 800;
+  color: #1A1A2E;
+  line-height: 1.4;
+}
+
+.pwa-tip-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background-color: rgba(26, 26, 46, 0.12);
+  color: #1A1A2E;
+  font-size: 12px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+/* #endif */
 </style>

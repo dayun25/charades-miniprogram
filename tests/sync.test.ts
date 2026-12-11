@@ -12,6 +12,11 @@ import {
   testUniCloudEndpoint
 } from '@/packages/scoreboard/sync/unicloud';
 import {
+  createWxCloudAdapter,
+  testWxCloudConnection
+} from '@/packages/scoreboard/sync/wxcloud';
+import { createCloudRouterAdapter } from '@/packages/scoreboard/sync/cloudRouter';
+import {
   chunkArray,
   createLanUdpAdapter,
   decodeUdpMessage,
@@ -151,6 +156,131 @@ describe('跨网配置与省额度支付宝云同步', () => {
     expect(receivedEvents.some((e) => e.id === 'ev_remote_1')).toBe(true);
 
     unsub();
+  });
+
+  it('微信云开发适配器支持建房、300ms 原子 push 合包、watch 实时推送与路由切换', async () => {
+    saveCloudSyncConfig({
+      provider: 'wxcloud',
+      wxcloudEnvId: 'cloud1-test-env'
+    });
+
+    const docs = new Map<string, Record<string, unknown>>();
+    let watchOnChange: ((snap: { type?: string; docs?: Record<string, unknown>[] }) => void) | null = null;
+    let pushCallCount = 0;
+
+    (globalThis as unknown as { wx: unknown }).wx = {
+      cloud: {
+        init() {},
+        database() {
+          return {
+            command: {
+              push: (vals: unknown) => ({ __push: vals })
+            },
+            collection() {
+              return {
+                limit() {
+                  return {
+                    get: async () => ({ data: Array.from(docs.values()).slice(0, 1) })
+                  };
+                },
+                where(cond: { _id: string }) {
+                  return {
+                    limit() {
+                      return {
+                        get: async () => {
+                          const found = docs.get(cond._id);
+                          return { data: found ? [found] : [] };
+                        }
+                      };
+                    },
+                    watch(opts: {
+                      onChange: (snap: { type?: string; docs?: Record<string, unknown>[] }) => void;
+                      onError: (err: unknown) => void;
+                    }) {
+                      watchOnChange = opts.onChange;
+                      const found = docs.get(cond._id);
+                      opts.onChange({ type: 'init', docs: found ? [found] : [] });
+                      return { close: () => {} };
+                    }
+                  };
+                },
+                add: async ({ data }: { data: Record<string, unknown> }) => {
+                  docs.set(String(data._id), { ...data });
+                },
+                doc(id: string) {
+                  return {
+                    update: async ({ data }: { data: Record<string, unknown> }) => {
+                      const cur = docs.get(id) || { _id: id, events: [] };
+                      const next = { ...cur };
+                      for (const [k, v] of Object.entries(data)) {
+                        if (v && typeof v === 'object' && '__push' in v) {
+                          pushCallCount++;
+                          const prevArr = Array.isArray(cur[k]) ? (cur[k] as unknown[]) : [];
+                          const incoming = (v as { __push: unknown[] }).__push;
+                          next[k] = prevArr.concat(incoming);
+                        } else {
+                          next[k] = v;
+                        }
+                      }
+                      docs.set(id, next);
+                      watchOnChange?.({ type: 'update', docs: [next] });
+                    }
+                  };
+                }
+              };
+            }
+          };
+        }
+      }
+    };
+
+    const ping = await testWxCloudConnection('cloud1-test-env');
+    expect(ping.ok).toBe(true);
+
+    const router = createCloudRouterAdapter();
+    expect(router.name).toBe('wxcloud');
+    expect(router.isConfigured()).toBe(true);
+
+    const wxAdapter = createWxCloudAdapter();
+    const meta = await wxAdapter.createRoom({
+      id: 'sb_1',
+      roomCode: 'WX1234',
+      title: '微信云牌局',
+      initialScore: 0,
+      quickSteps: [1, 5, 10],
+      players: [{ id: 'p1', name: '阿明', color: '#FFD233', active: true }],
+      events: [],
+      syncMode: 'cloud',
+      hostClientId: 'dev_1',
+      createdAt: 1000,
+      updatedAt: 1000
+    });
+    expect(meta.roomCode).toBe('WX1234');
+
+    const states: string[] = [];
+    const watchedEvents: ScoreEvent[] = [];
+    const unsub = wxAdapter.subscribe('WX1234', {
+      onEvents: (evs) => watchedEvents.push(...evs),
+      onMetaUpdate: () => {},
+      onStatusChange: (s) => states.push(s)
+    });
+    expect(states[states.length - 1]).toBe('live');
+
+    const p1 = wxAdapter.pushEvents('WX1234', [
+      { id: 'wx_e1', type: 'delta', playerId: 'p1', amount: 1, actor: '阿明', createdAt: 2000 }
+    ]);
+    const p2 = wxAdapter.pushEvents('WX1234', [
+      { id: 'wx_e2', type: 'delta', playerId: 'p1', amount: 5, actor: '阿明', createdAt: 2100 }
+    ]);
+    await vi.advanceTimersByTimeAsync(350);
+    await Promise.all([p1, p2]);
+
+    // 两次连点合并成 1 次原子 push，且通过 watch 实时回推
+    expect(pushCallCount).toBe(1);
+    expect(watchedEvents.map((e) => e.id)).toEqual(['wx_e1', 'wx_e2']);
+
+    unsub();
+    delete (globalThis as unknown as { wx?: unknown }).wx;
   });
 });
 

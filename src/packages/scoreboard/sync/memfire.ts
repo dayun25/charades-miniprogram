@@ -87,9 +87,44 @@ function rowToMeta(row: RoomDbRow): CloudRoomMeta {
   };
 }
 
-function toRealtimeWsUrl(baseUrl: string, anonKey: string): string {
+export function toRealtimeWsUrl(baseUrl: string, anonKey: string): string {
   const wsBase = baseUrl.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
   return `${wsBase}/realtime/v1/websocket?apikey=${encodeURIComponent(anonKey)}&vsn=1.0.0`;
+}
+
+/**
+ * 测试 Supabase / MemFire Cloud 项目 URL、Anon Key 及 rooms 数据表是否连通就绪
+ */
+export async function testMemfireConnection(
+  rawUrl: string,
+  rawAnonKey: string
+): Promise<{ ok: boolean; message: string }> {
+  const url = (rawUrl || '').trim().replace(/\/+$/, '');
+  const anonKey = (rawAnonKey || '').trim();
+  if (!url || !/^https?:\/\//i.test(url)) {
+    return { ok: false, message: '请先填写正确的项目 URL（https://...）' };
+  }
+  if (!anonKey) {
+    return { ok: false, message: '请先填写 Anon Key 公钥' };
+  }
+  try {
+    await uniRequest<RoomDbRow[]>({
+      url: `${url}/rest/v1/rooms?select=room_code&limit=1`,
+      method: 'GET',
+      header: buildHeaders(anonKey)
+    });
+    return { ok: true, message: '连接成功！Supabase / MemFire 实时同步已就绪' };
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err);
+    const lower = raw.toLowerCase();
+    if (lower.includes('401') || lower.includes('403') || lower.includes('jwt') || lower.includes('apikey')) {
+      return { ok: false, message: '鉴权失败：请检查 Anon Key 或表 RLS 权限' };
+    }
+    if (lower.includes('404') || lower.includes('does not exist') || lower.includes('could not find the table')) {
+      return { ok: false, message: '项目可连通，但尚未创建 rooms 表（请先跑建表 SQL）' };
+    }
+    return { ok: false, message: `连接失败：${raw}` };
+  }
 }
 
 export function createMemfireAdapter(): RoomSyncAdapter {

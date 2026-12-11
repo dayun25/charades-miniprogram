@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#FFD233"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#1A1A2E" stroke-width="24"/>
+  <!-- 宝盒底座 -->
+  <rect x="108" y="220" width="296" height="176" rx="28" fill="#FFFBF0" stroke="#1A1A2E" stroke-width="22"/>
+  <!-- 宝盒盖 -->
+  <rect x="88" y="138" width="336" height="92" rx="26" fill="#FF9EBB" stroke="#1A1A2E" stroke-width="22"/>
+  <!-- 竖带与锁扣 -->
+  <rect x="228" y="138" width="56" height="258" fill="#12B872" stroke="#1A1A2E" stroke-width="18"/>
+  <circle cx="256" cy="248" r="28" fill="#FFD233" stroke="#1A1A2E" stroke-width="16"/>
+  <!-- 顶部星芒装饰 -->
+  <circle cx="152" cy="96" r="14" fill="#1A1A2E"/>
+  <circle cx="360" cy="96" r="14" fill="#1A1A2E"/>
+</svg>

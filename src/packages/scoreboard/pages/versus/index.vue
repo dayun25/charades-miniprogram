@@ -1,5 +1,5 @@
 <template>
-  <view class="vs-shell landscape-viewport">
+  <view class="vs-shell landscape-viewport landscape-force">
     <!-- 顶部悬浮控制条 -->
     <view class="vs-hud">
       <view class="hud-chip" hover-class="ink-btn-hover" @tap="onBack">← 返回</view>
@@ -14,6 +14,11 @@
           ↩ 撤销
         </view>
         <view class="hud-chip hud-danger" hover-class="ink-btn-hover" @tap="onReset">清零</view>
+        <!-- #ifdef H5 -->
+        <view v-if="canRequestFullscreen" class="hud-chip" hover-class="ink-btn-hover" @tap="onRequestFullscreen">
+          ⛶ 全屏
+        </view>
+        <!-- #endif -->
       </view>
       <view class="hud-spacer"></view>
     </view>
@@ -56,13 +61,19 @@ import { computed, ref } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { useAppStore } from '@/shared/stores/app';
 import { triggerVibrate } from '@/shared/utils/audio';
-import { lockScreenOrientation, setKeepScreenOnSafe } from '@/shared/utils/platform';
+import {
+  lockScreenOrientation,
+  requestWebLandscape,
+  setKeepScreenOnSafe,
+  supportsNativeWebOrientationLock
+} from '@/shared/utils/platform';
 import { formatScoreNumber } from '../../engine';
 import { useScoreboardStore } from '../../store';
 
 const appStore = useAppStore();
 const store = useScoreboardStore();
 const swapped = ref(false);
+const canRequestFullscreen = ref(supportsNativeWebOrientationLock());
 
 const board = computed(() => store.activeBoard);
 const displayPair = computed(() => {
@@ -110,7 +121,12 @@ function onReset() {
   });
 }
 
+function onRequestFullscreen() {
+  void requestWebLandscape();
+}
+
 function onBack() {
+  lockScreenOrientation('portrait');
   uni.navigateBack();
 }
 </script>
@@ -123,9 +139,9 @@ function onBack() {
 
 .vs-hud {
   position: absolute;
-  top: max(12px, env(safe-area-inset-top));
-  left: calc(16px + env(safe-area-inset-left));
-  right: calc(16px + env(safe-area-inset-right));
+  top: max(12px, var(--sa-top));
+  left: calc(16px + var(--sa-left));
+  right: calc(16px + var(--sa-right));
   z-index: 10;
   display: flex;
   align-items: center;
@@ -175,7 +191,7 @@ function onBack() {
 .vs-side {
   flex: 1;
   height: 100%;
-  padding: calc(env(safe-area-inset-top) + 52px) 22px calc(env(safe-area-inset-bottom) + 18px);
+  padding: calc(var(--sa-top) + 52px) 22px calc(var(--sa-bottom) + 18px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -203,7 +219,7 @@ function onBack() {
 }
 
 .side-score {
-  font-size: clamp(84px, 34vh, 148px);
+  font-size: clamp(72px, calc(34 * var(--ls-h)), 148px);
   font-weight: 900;
   line-height: 1;
   color: #1A1A2E;

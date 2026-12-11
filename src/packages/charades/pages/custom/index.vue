@@ -1,5 +1,5 @@
 <template>
-  <view class="custom-shell landscape-viewport">
+  <view class="custom-shell landscape-viewport landscape-adaptive">
     <!-- 左侧词包导航栏 -->
     <view class="cus-left">
       <view class="left-top">
@@ -521,4 +521,41 @@ function onDeleteCurrent() {
   height: 34px;
   font-size: 12px;
 }
+/* #ifdef H5 */
+.editor-top {
+  padding-right: 0;
+}
+
+@media (orientation: portrait) {
+  .custom-shell {
+    flex-direction: column;
+    padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px);
+    gap: 12px;
+  }
+
+  .cus-left {
+    width: 100%;
+    height: auto;
+  }
+
+  .deck-scroll {
+    height: auto;
+    max-height: 160px;
+  }
+
+  .cus-right {
+    width: 100%;
+    height: auto;
+    min-height: 360px;
+  }
+
+  .style-strip {
+    flex-wrap: wrap;
+  }
+
+  .words-area {
+    min-height: 180px;
+  }
+}
+/* #endif */
 </style>

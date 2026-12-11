@@ -1,5 +1,6 @@
-/* 《聚玩工具箱》全局实体桌游卡牌风样式系统 */
+/* 《大云的百宝箱》全局实体桌游卡牌风样式系统（兼容小程序 / Android APK / 手机浏览器 & PWA） */
 
+:root,
 page {
   --bg-paper: #FFFBF0;
   --bg-paper-alt: #F6F0E0;
@@ -13,6 +14,14 @@ page {
   --accent-blue: #3B82F6;
   --accent-pink: #FF9EBB;
   --stage-indigo: #1B2468;
+
+  /* 横屏逻辑尺寸单位（在 iOS 竖屏虚拟横屏下自动互换，保持比例一致） */
+  --ls-w: 1vw;
+  --ls-h: 1vh;
+  --sa-top: env(safe-area-inset-top, 0px);
+  --sa-right: env(safe-area-inset-right, 0px);
+  --sa-bottom: env(safe-area-inset-bottom, 0px);
+  --sa-left: env(safe-area-inset-left, 0px);
 
   min-height: 100vh;
   background-color: var(--bg-paper);
@@ -96,3 +105,81 @@ button::after {
   height: 100vh;
   overflow: hidden;
 }
+
+/* #ifdef H5 */
+html,
+body {
+  background-color: #FFFBF0;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+}
+
+html.is-h5-browser {
+  --ls-h: 1dvh;
+}
+
+html.is-h5-browser .landscape-viewport {
+  height: 100dvh;
+}
+
+/* 手机浏览器按钮触感反馈与防误选 */
+html.is-h5-browser .ink-btn,
+html.is-h5-browser .tool-card,
+html.is-h5-browser .deck-tile,
+html.is-h5-browser .chip-btn,
+html.is-h5-browser .pref-chip,
+html.is-h5-browser .hud-chip,
+html.is-h5-browser .touch-half {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+
+/* 桌面/宽屏浏览器居中收束竖屏工具页，手机全宽铺满 */
+@media (min-width: 560px) {
+  html.is-h5-browser .hub-page,
+  html.is-h5-browser .lobby-page,
+  html.is-h5-browser .board-page {
+    max-width: 520px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+/*
+ * 强制横屏对局页（比划词卡游戏页、双人横屏计分板）：
+ * 当手机浏览器处于竖屏（例如 iPhone 开启竖屏锁定）时，自动旋转 90° 实现虚拟横屏；
+ * 物理横屏后自动切回原生全屏横屏。
+ */
+@media (orientation: portrait) {
+  html.is-h5-browser .landscape-force {
+    --ls-w: 1dvh;
+    --ls-h: 1vw;
+    --sa-top: env(safe-area-inset-right, 0px);
+    --sa-right: env(safe-area-inset-bottom, 0px);
+    --sa-bottom: env(safe-area-inset-left, 0px);
+    --sa-left: env(safe-area-inset-top, 0px);
+    position: fixed;
+    top: 0;
+    left: 100vw;
+    width: 100vh;
+    width: 100dvh;
+    height: 100vw;
+    transform: rotate(90deg);
+    transform-origin: top left;
+    overflow: hidden;
+  }
+
+  /* 选关 / 复盘 / 自定义编辑页在手机浏览器竖屏时自动转为自然单手竖屏流式布局 */
+  html.is-h5-browser .landscape-adaptive {
+    width: 100vw;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+}
+/* #endif */

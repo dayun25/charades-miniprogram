@@ -1,5 +1,5 @@
 <template>
-  <view class="result-shell landscape-viewport">
+  <view class="result-shell landscape-viewport landscape-adaptive">
     <!-- 左侧固定战绩汇总与操作区 -->
     <view class="res-left">
       <view class="score-hero">
@@ -351,4 +351,50 @@ onShareAppMessage(() => {
   background-color: #FFD8B8;
   color: #9A3412;
 }
+/* #ifdef H5 */
+.review-header {
+  padding-right: 2px;
+}
+
+@media (orientation: portrait) {
+  .result-shell {
+    flex-direction: column;
+    padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 26px);
+    gap: 16px;
+  }
+
+  .res-left {
+    width: 100%;
+    height: auto;
+  }
+
+  .score-hero {
+    padding: 20px 16px;
+  }
+
+  .score-big {
+    font-size: 56px;
+  }
+
+  .btn-back,
+  .btn-again,
+  .btn-share {
+    height: 44px;
+  }
+
+  .res-right {
+    width: 100%;
+    height: auto;
+    flex: none;
+  }
+
+  .review-scroll {
+    height: auto;
+  }
+
+  .review-grid {
+    grid-template-columns: 1fr;
+  }
+}
+/* #endif */
 </style>

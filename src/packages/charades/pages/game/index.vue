@@ -1,6 +1,6 @@
 <template>
   <view
-    class="game-root landscape-viewport"
+    class="game-root landscape-viewport landscape-force"
     :class="[`phase-${phase}`, feedbackType ? `feedback-${feedbackType}` : '']"
   >
     <!-- 阶段 1：横屏举头顶准备态 -->
@@ -8,6 +8,11 @@
       <view class="ready-top">
         <view class="ghost-btn" @tap.stop="onExitGame">← 返回</view>
         <view class="deck-pill">{{ deckTitle }} · {{ durationLabel }}</view>
+        <!-- #ifdef H5 -->
+        <view v-if="canRequestFullscreen" class="ghost-btn" @tap.stop="onRequestWebLandscape">
+          ⛶ 全屏横屏
+        </view>
+        <!-- #endif -->
       </view>
 
       <view class="ready-center">
@@ -20,8 +25,18 @@
               : '当前为纯触屏模式：左侧跳过，右侧答对'
           }}
         </text>
-        <view v-if="controlMode === 'tilt'" class="upright-pill" :class="{ 'upright-ok': isUpright }">
-          {{ isUpright ? '✓ 姿态已竖直，点击屏幕开玩' : '请将手机竖直正对队友' }}
+        <view
+          v-if="controlMode === 'tilt'"
+          class="upright-pill"
+          :class="{ 'upright-ok': !needMotionAuth && isUpright }"
+        >
+          {{
+            needMotionAuth
+              ? '📱 点击屏幕开始时将申请体感权限（也可点屏判定）'
+              : isUpright
+                ? '✓ 姿态已竖直，点击屏幕开玩'
+                : '请将手机竖直正对队友'
+          }}
         </view>
         <view class="start-cta">点击屏幕开始 3 秒倒计时</view>
       </view>
@@ -64,7 +79,7 @@
         <block v-else>
           <text
             class="word-main"
-            :style="{ fontSize: `min(${wordFontSizeVh}vh, ${wordFontSizeVw}vw)` }"
+            :style="{ fontSize: `min(calc(${wordFontSizeVh} * var(--ls-h)), calc(${wordFontSizeVw} * var(--ls-w)))` }"
           >
             {{ currentWord }}
           </text>
@@ -116,12 +131,16 @@ import {
 } from '../../utils/deck';
 import { createTiltDetector, STATES, type TiltDetector } from '../../utils/motion';
 import { useCharadesStore, type CharadesRecord } from '../../store';
-import { playSound, triggerVibrate } from '@/shared/utils/audio';
+import { playSound, triggerVibrate, unlockAudioForWeb } from '@/shared/utils/audio';
 import {
   lockScreenOrientation,
+  needsMotionPermission,
+  requestMotionPermission,
+  requestWebLandscape,
   setKeepScreenOnSafe,
   startAccelerometerSafe,
-  stopAccelerometerSafe
+  stopAccelerometerSafe,
+  supportsNativeWebOrientationLock
 } from '@/shared/utils/platform';
 
 const FEEDBACK_MS = 750;
@@ -143,6 +162,8 @@ const correctCount = ref(0);
 const feedbackType = ref<'' | 'correct' | 'skip'>('');
 const waitingReturn = ref(false);
 const isUpright = ref(true);
+const needMotionAuth = ref(needsMotionPermission());
+const canRequestFullscreen = ref(supportsNativeWebOrientationLock());
 
 let deckWords: string[] = [];
 let roundSampler: RoundSampler | null = null;
@@ -266,7 +287,29 @@ function beginRound() {
   startRoundTimer();
 }
 
-function onStartCountdown() {
+async function onRequestWebLandscape() {
+  unlockAudioForWeb();
+  await requestWebLandscape();
+}
+
+async function onStartCountdown() {
+  if (phase.value !== 'ready') return;
+
+  // 在用户点击手势内同步解锁 Web Audio、申请屏幕常亮、尝试 Android 浏览器全屏横屏与 iOS 体感授权
+  unlockAudioForWeb();
+  setKeepScreenOnSafe(true);
+  void requestWebLandscape();
+
+  if (settings.controlMode === 'tilt' && needsMotionPermission()) {
+    const perm = await requestMotionPermission();
+    needMotionAuth.value = needsMotionPermission();
+    if (perm === 'granted') {
+      startAccelerometer();
+    } else if (perm === 'denied') {
+      uni.showToast({ title: '未开启体感权限，可直接点左右半屏判定', icon: 'none' });
+    }
+  }
+
   if (phase.value !== 'ready') return;
   clearAllTimers();
   phase.value = 'countdown';
@@ -464,8 +507,8 @@ onUnload(() => {
 .ready-stage {
   width: 100%;
   height: 100%;
-  padding: max(4vh, env(safe-area-inset-top)) calc(5vw + env(safe-area-inset-right))
-    calc(5vh + env(safe-area-inset-bottom)) calc(5vw + env(safe-area-inset-left));
+  padding: max(calc(4 * var(--ls-h)), var(--sa-top)) calc(calc(5 * var(--ls-w)) + var(--sa-right))
+    calc(calc(5 * var(--ls-h)) + var(--sa-bottom)) calc(calc(5 * var(--ls-w)) + var(--sa-left));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -474,7 +517,8 @@ onUnload(() => {
 .ready-top {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .ghost-btn {
@@ -506,19 +550,19 @@ onUnload(() => {
 }
 
 .ready-title {
-  font-size: 11vh;
+  font-size: calc(11 * var(--ls-h));
   font-weight: 900;
   letter-spacing: 2px;
-  margin-bottom: 3vh;
+  margin-bottom: calc(3 * var(--ls-h));
 }
 
 .ready-sub {
-  font-size: 4.5vh;
+  font-size: calc(4.5 * var(--ls-h));
   color: rgba(255, 255, 255, 0.86);
   font-weight: 600;
-  max-width: 78vw;
+  max-width: calc(78 * var(--ls-w));
   line-height: 1.5;
-  margin-bottom: 4vh;
+  margin-bottom: calc(4 * var(--ls-h));
 }
 
 .upright-pill {
@@ -528,7 +572,7 @@ onUnload(() => {
   font-weight: 800;
   background-color: rgba(255, 255, 255, 0.14);
   color: #E2E8F0;
-  margin-bottom: 4vh;
+  margin-bottom: calc(4 * var(--ls-h));
 }
 
 .upright-ok {
@@ -559,20 +603,20 @@ onUnload(() => {
 }
 
 .countdown-tip {
-  font-size: 6vh;
+  font-size: calc(6 * var(--ls-h));
   font-weight: 900;
-  margin-bottom: 2vh;
+  margin-bottom: calc(2 * var(--ls-h));
 }
 
 .countdown-num {
-  font-size: 44vh;
+  font-size: calc(44 * var(--ls-h));
   font-weight: 900;
   line-height: 1;
 }
 
 .countdown-deck {
-  margin-top: 2vh;
-  font-size: 5vh;
+  margin-top: calc(2 * var(--ls-h));
+  font-size: calc(5 * var(--ls-h));
   font-weight: 800;
   opacity: 0.75;
 }
@@ -584,8 +628,8 @@ onUnload(() => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: max(4vh, env(safe-area-inset-top)) calc(4vw + env(safe-area-inset-right))
-    calc(4vh + env(safe-area-inset-bottom)) calc(4vw + env(safe-area-inset-left));
+  padding: max(calc(4 * var(--ls-h)), var(--sa-top)) calc(calc(4 * var(--ls-w)) + var(--sa-right))
+    calc(calc(4 * var(--ls-h)) + var(--sa-bottom)) calc(calc(4 * var(--ls-w)) + var(--sa-left));
 }
 
 .touch-layer {
@@ -661,7 +705,7 @@ onUnload(() => {
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 0 4vw;
+  padding: 0 calc(4 * var(--ls-w));
   pointer-events: none;
 }
 
@@ -674,15 +718,15 @@ onUnload(() => {
 }
 
 .feedback-big {
-  font-size: 24vh;
+  font-size: calc(24 * var(--ls-h));
   font-weight: 900;
   letter-spacing: 6px;
   text-shadow: 0 5px 0 rgba(0, 0, 0, 0.22);
 }
 
 .feedback-sub {
-  margin-top: 3vh;
-  font-size: 5.5vh;
+  margin-top: calc(3 * var(--ls-h));
+  font-size: calc(5.5 * var(--ls-h));
   font-weight: 800;
   opacity: 0.92;
 }
@@ -714,7 +758,7 @@ onUnload(() => {
 }
 
 .pause-card {
-  width: 68vw;
+  width: calc(68 * var(--ls-w));
   max-width: 460px;
   background-color: #FFFBF0;
   color: #1A1A2E;

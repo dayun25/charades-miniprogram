@@ -1,10 +1,34 @@
 <script setup lang="ts">
 import { onLaunch } from '@dcloudio/uni-app';
-import { lockScreenOrientation } from '@/shared/utils/platform';
+import { bindGlobalWebAudioUnlock } from '@/shared/utils/audio';
+import { isH5Browser, isStandalonePWA, lockScreenOrientation } from '@/shared/utils/platform';
 
 onLaunch(() => {
   // App 端默认以竖屏大厅启动
   lockScreenOrientation('portrait');
+
+  // #ifdef H5
+  bindGlobalWebAudioUnlock();
+  if (typeof document !== 'undefined' && isH5Browser()) {
+    document.documentElement.classList.add('is-h5-browser');
+    if (isStandalonePWA()) {
+      document.documentElement.classList.add('is-pwa-standalone');
+    }
+  }
+  if (
+    isH5Browser() &&
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'https:' || window.location.hostname === 'localhost')
+  ) {
+    window.addEventListener('load', () => {
+      void navigator.serviceWorker.register('./sw.js').catch(() => {
+        // 离线缓存注册失败不影响主功能
+      });
+    });
+  }
+  // #endif
 
   // #ifdef MP-WEIXIN
   // 允许在静音开关开启时依然能播放游戏提示音效

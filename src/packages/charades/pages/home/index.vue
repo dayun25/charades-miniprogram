@@ -1,5 +1,5 @@
 <template>
-  <view class="home-shell landscape-viewport">
+  <view class="home-shell landscape-viewport landscape-adaptive">
     <!-- 左侧固定控制面板 -->
     <view class="ink-box left-panel">
       <view class="brand-row">
@@ -848,4 +848,40 @@ onShareAppMessage(() => ({
   line-height: 1.45;
   color: #4B4D63;
 }
+/* #ifdef H5 */
+.mix-strip {
+  padding-right: 14px;
+}
+
+@media (orientation: portrait) {
+  .home-shell {
+    flex-direction: column;
+    padding: calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 24px);
+    gap: 14px;
+  }
+
+  .left-panel {
+    width: 100%;
+    height: auto;
+    padding: 14px;
+    gap: 12px;
+    overflow: visible;
+  }
+
+  .right-panel {
+    width: 100%;
+    height: auto;
+    flex: none;
+  }
+
+  .deck-tile {
+    min-height: 118px;
+    padding: 14px;
+  }
+
+  .rules-grid {
+    grid-template-columns: 1fr;
+  }
+}
+/* #endif */
 </style>

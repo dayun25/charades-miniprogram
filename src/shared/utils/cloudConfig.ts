@@ -3,7 +3,7 @@ import { readStorage, writeStorage } from './storage';
 const CLOUD_CONFIG_KEY = 'playbox_cloud_config_v2';
 const LEGACY_MEMFIRE_KEY = 'playbox_memfire_override_v1';
 
-export type CloudProvider = 'unicloud' | 'memfire';
+export type CloudProvider = 'unicloud' | 'wxcloud' | 'memfire';
 
 export interface CloudSyncConfig {
   provider: CloudProvider;
@@ -13,6 +13,8 @@ export interface CloudSyncConfig {
   unicloudToken: string;
   /** 省额度轮询基线间隔（秒）：0 表示仅操作时同步+手动刷新，默认 12 秒（闲置自动降频） */
   pollIntervalSec: number;
+  /** 微信云开发环境 ID（形如 cloud1-xxxxxxxx） */
+  wxcloudEnvId: string;
   /** 兼容 MemFire Cloud / 原版 Supabase */
   memfireUrl: string;
   memfireAnonKey: string;
@@ -33,8 +35,13 @@ function isPlaceholderValue(val: string): boolean {
     val.includes('your-project-ref') ||
     val.includes('your-memfire-anon-key') ||
     val.includes('your-space-id') ||
-    val.includes('your-optional-token')
+    val.includes('your-optional-token') ||
+    val.includes('your-wxcloud-env-id')
   );
+}
+
+function isValidProvider(val: unknown): val is CloudProvider {
+  return val === 'unicloud' || val === 'wxcloud' || val === 'memfire';
 }
 
 function sanitizePollInterval(val: unknown): number {
@@ -52,6 +59,7 @@ export function getCloudSyncConfig(): CloudSyncConfig {
   const envUniEndpoint = normalizeUrl(import.meta.env?.VITE_UNICLOUD_ENDPOINT || '');
   const envUniToken = (import.meta.env?.VITE_UNICLOUD_TOKEN || '').trim();
   const envPoll = import.meta.env?.VITE_CLOUD_POLL_INTERVAL_SEC;
+  const envWxEnvId = (import.meta.env?.VITE_WXCLOUD_ENV_ID || '').trim();
   const envMemUrl = normalizeUrl(import.meta.env?.VITE_MEMFIRE_URL || '');
   const envMemKey = (import.meta.env?.VITE_MEMFIRE_ANON_KEY || '').trim();
 
@@ -64,6 +72,11 @@ export function getCloudSyncConfig(): CloudSyncConfig {
     saved?.unicloudToken !== undefined ? saved.unicloudToken : envUniToken
   ).trim();
   const unicloudToken = isPlaceholderValue(rawUniToken) ? '' : rawUniToken;
+
+  const rawWxEnvId = (
+    saved?.wxcloudEnvId !== undefined ? saved.wxcloudEnvId : envWxEnvId
+  ).trim();
+  const wxcloudEnvId = isPlaceholderValue(rawWxEnvId) ? '' : rawWxEnvId;
 
   const rawMemUrl = normalizeUrl(
     saved?.memfireUrl !== undefined
@@ -85,12 +98,14 @@ export function getCloudSyncConfig(): CloudSyncConfig {
   const memfireAnonKey = memfireValid ? rawMemKey : '';
 
   let provider: CloudProvider;
-  if (saved?.provider === 'unicloud' || saved?.provider === 'memfire') {
+  if (isValidProvider(saved?.provider)) {
     provider = saved.provider;
-  } else if (envProvider === 'unicloud' || envProvider === 'memfire') {
+  } else if (isValidProvider(envProvider)) {
     provider = envProvider;
   } else if (unicloudEndpoint) {
     provider = 'unicloud';
+  } else if (wxcloudEnvId) {
+    provider = 'wxcloud';
   } else if (memfireValid) {
     provider = 'memfire';
   } else {
@@ -110,6 +125,7 @@ export function getCloudSyncConfig(): CloudSyncConfig {
     unicloudEndpoint,
     unicloudToken,
     pollIntervalSec,
+    wxcloudEnvId,
     memfireUrl,
     memfireAnonKey
   };
@@ -119,18 +135,23 @@ export function isCloudSyncConfigured(cfg: CloudSyncConfig = getCloudSyncConfig(
   if (cfg.provider === 'unicloud') {
     return Boolean(cfg.unicloudEndpoint);
   }
+  if (cfg.provider === 'wxcloud') {
+    return Boolean(cfg.wxcloudEnvId);
+  }
   return Boolean(cfg.memfireUrl && cfg.memfireAnonKey);
 }
 
 export function getActiveCloudProviderLabel(cfg: CloudSyncConfig = getCloudSyncConfig()): string {
   if (!isCloudSyncConfigured(cfg)) return '未配置云端';
-  return cfg.provider === 'unicloud' ? '支付宝云 · 省额度' : 'MemFire / Supabase';
+  if (cfg.provider === 'unicloud') return '支付宝云 · 省额度';
+  if (cfg.provider === 'wxcloud') return '微信云开发 · 实时';
+  return 'MemFire / Supabase';
 }
 
 export function saveCloudSyncConfig(patch: Partial<CloudSyncConfig>): CloudSyncConfig {
   const current = getCloudSyncConfig();
   const next: CloudSyncConfig = {
-    provider: patch.provider === 'memfire' || patch.provider === 'unicloud' ? patch.provider : current.provider,
+    provider: isValidProvider(patch.provider) ? patch.provider : current.provider,
     unicloudEndpoint:
       patch.unicloudEndpoint !== undefined ? normalizeUrl(patch.unicloudEndpoint) : current.unicloudEndpoint,
     unicloudToken:
@@ -139,6 +160,8 @@ export function saveCloudSyncConfig(patch: Partial<CloudSyncConfig>): CloudSyncC
       patch.pollIntervalSec !== undefined
         ? sanitizePollInterval(patch.pollIntervalSec)
         : current.pollIntervalSec,
+    wxcloudEnvId:
+      patch.wxcloudEnvId !== undefined ? patch.wxcloudEnvId.trim() : current.wxcloudEnvId,
     memfireUrl: patch.memfireUrl !== undefined ? normalizeUrl(patch.memfireUrl) : current.memfireUrl,
     memfireAnonKey:
       patch.memfireAnonKey !== undefined ? patch.memfireAnonKey.trim() : current.memfireAnonKey
