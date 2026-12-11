@@ -17,14 +17,14 @@ function test(name, fn) {
 }
 
 test('内置词库数据完整性与全局无重复校验', () => {
-  assert.strictEqual(BUILTIN_DECKS.length, 12);
+  assert.strictEqual(BUILTIN_DECKS.length, 6);
   let total = 0;
   const globalSeen = new Map();
   const duplicates = [];
 
   for (const d of BUILTIN_DECKS) {
     assert.ok(d.id && d.title && d.color && d.emoji);
-    assert.ok(d.words.length >= 100, `${d.id} 词量不足 100: ${d.words.length}`);
+    assert.ok(d.words.length >= 200, `${d.id} 词量不足 200: ${d.words.length}`);
     const unique = new Set(d.words.map((w) => w.trim()).filter(Boolean));
     assert.strictEqual(unique.size, d.words.length, `${d.id} 存在内部重复或空词条`);
     for (const w of d.words) {
