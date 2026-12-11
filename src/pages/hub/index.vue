@@ -79,7 +79,7 @@
     </view>
 
     <!-- #ifdef H5 -->
-    <!-- 网页版底部操作区（创建桌面快捷方式 + Android 安装包下载） -->
+    <!-- 网页版底部操作区（单行并排：创建桌面快捷方式 + Android 安装包下载） -->
     <view v-if="isWebBrowser" class="web-footer">
       <view
         v-if="!isAlreadyStandalone"
@@ -87,9 +87,15 @@
         hover-class="ink-btn-hover"
         @tap="onTriggerPwaInstall"
       >
-        📲 添加到桌面快捷方式
+        📲 添加桌面快捷方式
       </view>
-      <text class="web-footer-link" @tap="onOpenDownloadPage">📱 Android 离线安装包下载 ↗</text>
+      <view
+        class="ink-btn apk-footer-btn"
+        hover-class="ink-btn-hover"
+        @tap="onOpenDownloadPage"
+      >
+        📱 Android 安装包 ↗
+      </view>
     </view>
     <!-- #endif -->
 
@@ -252,27 +258,40 @@ const appStore = useAppStore();
 const isCharadesOnly = IS_CHARADES_ONLY_RELEASE;
 const tools = TOOL_REGISTRY.filter((t) => t.enabled);
 
+type DeferredInstallPrompt = {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: string }>;
+};
+
 const isWebBrowser = ref(isH5Browser());
 const isIosWeb = ref(isIOSBrowser());
 const isAlreadyStandalone = ref(isStandalonePWA());
 const canPromptInstall = ref(false);
-let deferredInstallPrompt: { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null = null;
+
+function getGlobalInstallPrompt(): DeferredInstallPrompt | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as { __playboxDeferredInstallPrompt?: DeferredInstallPrompt | null };
+  return w.__playboxDeferredInstallPrompt || null;
+}
+
+function setGlobalInstallPrompt(val: DeferredInstallPrompt | null) {
+  if (typeof window === 'undefined') return;
+  const w = window as unknown as { __playboxDeferredInstallPrompt?: DeferredInstallPrompt | null };
+  w.__playboxDeferredInstallPrompt = val;
+}
 
 // #ifdef H5
 if (isH5Browser() && typeof window !== 'undefined') {
   isAlreadyStandalone.value = isStandalonePWA();
-  window.addEventListener('beforeinstallprompt', (e: Event) => {
-    e.preventDefault();
-    deferredInstallPrompt = e as unknown as {
-      prompt: () => Promise<void>;
-      userChoice: Promise<{ outcome: string }>;
-    };
+  if (getGlobalInstallPrompt()) {
     canPromptInstall.value = true;
+  }
+  window.addEventListener('playbox:pwa-ready', () => {
+    canPromptInstall.value = Boolean(getGlobalInstallPrompt());
   });
-  window.addEventListener('appinstalled', () => {
+  window.addEventListener('playbox:pwa-installed', () => {
     isAlreadyStandalone.value = true;
     canPromptInstall.value = false;
-    deferredInstallPrompt = null;
     uni.showToast({ title: '已添加到桌面快捷方式', icon: 'success' });
   });
 }
@@ -407,14 +426,15 @@ function onOpenDownloadPage() {
 }
 
 async function onTriggerPwaInstall() {
-  if (deferredInstallPrompt) {
+  const promptEvent = getGlobalInstallPrompt();
+  if (promptEvent) {
     try {
-      await deferredInstallPrompt.prompt();
-      const choice = await deferredInstallPrompt.userChoice;
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
       if (choice.outcome === 'accepted') {
         isAlreadyStandalone.value = true;
       }
-      deferredInstallPrompt = null;
+      setGlobalInstallPrompt(null);
       canPromptInstall.value = false;
       return;
     } catch {
@@ -425,10 +445,10 @@ async function onTriggerPwaInstall() {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
   const isWechatWeb = /MicroMessenger/i.test(ua);
   const tip = isWechatWeb
-    ? '微信内置浏览器暂不支持直接建桌面图标。请点右上角「···」→「在默认浏览器打开」，再点浏览器菜单「添加到主屏幕」即可！'
+    ? '微信内置浏览器暂不支持网页直接建桌面图标。请点右上角「···」→「在默认浏览器打开」，再用 Chrome/Edge 点本按钮或浏览器菜单「添加到主屏幕」即可。'
     : isIosWeb.value
-      ? '请点 Safari 底部中间的「分享（↑）」按钮，选择「添加到主屏幕」，即可在桌面创建全屏快捷方式。'
-      : '请点当前浏览器菜单（右上角或底部），选择「添加到主屏幕」或「安装应用」即可在桌面创建快捷方式。';
+      ? 'iOS 浏览器不支持网页自动弹窗建图标。请点底部中间的「分享（↑）」按钮，选择「添加到主屏幕」即可创建全屏桌面快捷方式。'
+      : '当前浏览器未开放一键安装弹窗（Chrome / Edge 浏览器支持直接弹窗）。你可以直接点浏览器菜单「添加到主屏幕 / 创建桌面快捷方式」。';
 
   uni.showModal({
     title: '添加到桌面快捷方式',
@@ -876,25 +896,24 @@ onShareAppMessage(() => ({
   margin-top: auto;
   padding-top: 12px;
   display: flex;
-  flex-direction: column;
   align-items: center;
   gap: 8px;
 }
 
 .shortcut-btn {
-  width: 100%;
-  height: 44px;
+  flex: 1.15;
+  height: 40px;
   background-color: #FEF3C7;
   color: #1A1A2E;
-  font-size: 13.5px;
+  font-size: 12.5px;
 }
 
-.web-footer-link {
-  font-size: 12px;
-  font-weight: 800;
+.apk-footer-btn {
+  flex: 1;
+  height: 40px;
+  background-color: #F4F1E8;
   color: #5C5E74;
-  padding: 6px 12px;
-  border-radius: 999px;
+  font-size: 12px;
 }
 /* #endif */
 </style>

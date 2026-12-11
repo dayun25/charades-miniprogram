@@ -17,6 +17,18 @@
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
     <title>大云的百宝箱</title>
+    <script>
+      window.__playboxDeferredInstallPrompt = null;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__playboxDeferredInstallPrompt = e;
+        window.dispatchEvent(new CustomEvent('playbox:pwa-ready'));
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__playboxDeferredInstallPrompt = null;
+        window.dispatchEvent(new CustomEvent('playbox:pwa-installed'));
+      });
+    </script>
   </head>
   <body>
     <div id="app"></div>

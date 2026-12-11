@@ -22,11 +22,16 @@ onLaunch(() => {
     typeof window !== 'undefined' &&
     (window.location.protocol === 'https:' || window.location.hostname === 'localhost')
   ) {
-    window.addEventListener('load', () => {
-      void navigator.serviceWorker.register('./sw.js').catch(() => {
+    const registerSw = () => {
+      void navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
         // 离线缓存注册失败不影响主功能
       });
-    });
+    };
+    if (typeof document !== 'undefined' && document.readyState === 'complete') {
+      registerSw();
+    } else {
+      window.addEventListener('load', registerSw, { once: true });
+    }
   }
   // #endif
 
