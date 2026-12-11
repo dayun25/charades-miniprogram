@@ -1140,7 +1140,7 @@ function buildWebBaseUrl(): string {
     return `${window.location.origin}${window.location.pathname}`;
   }
   // #endif
-  return 'https://dayun25.github.io/charades-miniprogram/';
+  return 'https://dayun25.github.io/box/';
 }
 
 function onWebShareInvite() {
@@ -1149,7 +1149,7 @@ function onWebShareInvite() {
   const baseUrl = buildWebBaseUrl();
   if (cur.syncMode !== 'local' && cur.roomCode) {
     const modeQuery = cur.syncMode === 'cloud' ? '' : `&syncMode=${cur.syncMode}`;
-    const url = `${baseUrl}?room=${encodeURIComponent(cur.roomCode)}${modeQuery}`;
+    const url = `${baseUrl}?r=${encodeURIComponent(cur.roomCode)}${modeQuery}`;
     shareTextNative({
       title: `加入「${cur.title}」计分房`,
       summary: `快来加入「${cur.title}」实时计分房（房间号 ${cur.roomCode}），点链接直接落座：`,
@@ -1183,7 +1183,7 @@ function onWebShareBill() {
   const baseUrl = buildWebBaseUrl();
   const url =
     cur.syncMode !== 'local' && cur.roomCode
-      ? `${baseUrl}?room=${encodeURIComponent(cur.roomCode)}`
+      ? `${baseUrl}?r=${encodeURIComponent(cur.roomCode)}`
       : undefined;
   shareTextNative({
     title: `「${cur.title}」结算账单`,

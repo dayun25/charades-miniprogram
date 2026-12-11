@@ -119,7 +119,8 @@ jobs:
             NOTES=$(cat <<EOF
           ## 大云的百宝箱 ${TAG}
 
-          - 国内多源加速下载页与在线体验版：https://dayun25.github.io/charades-miniprogram/
+          - 手机网页版（PWA 零安装）：https://dayun25.github.io/box/
+          - Android 离线包加速下载页：https://dayun25.github.io/box/download/
           - 内置「比划词卡」（8,001 个规范词条 · 横屏体感翻转 · 跨 5 局防相似冷却）与「全能通用计分板」（2~12 人划账、一键结账、局域网/云同步）
           - Android 手机直接下载附件 \`DayunPlaybox-Android.apk\` 即可离线安装体验
           EOF

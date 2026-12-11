@@ -54,20 +54,20 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build:h5
 
-      - name: Assemble GitHub Pages site with mirrored Release APK & multi-CDN manifest
+      - name: Assemble site bundle with mirrored Release APK & multi-CDN manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOWNLOAD_MIRROR_PREFIXES: ${{ vars.DOWNLOAD_MIRROR_PREFIXES || '' }}
           DOWNLOAD_MIRROR_BASE_URL: ${{ vars.DOWNLOAD_MIRROR_BASE_URL || '' }}
         run: |
           set -euo pipefail
-          rm -rf _site
+          rm -rf _site _old_site
           mkdir -p _site/downloads _site/download _site/h5
           # 根路径直接提供大云的百宝箱 H5 PWA 网页版，零跳板秒开
           cp -R dist/build/h5/. _site/
           # 原 Android APK 加速下载页保留在 /download/
           cp site/index.html _site/download/index.html
-          # 兼容旧 /h5/ 书签，自动保留查询参数与哈希跳转到根路径
+          # 兼容旧 /h5/ 路径，自动保留查询参数与哈希跳转到根路径
           printf '%s\n' '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"/><meta http-equiv="refresh" content="0;url=../"/><title>正在跳转至大云的百宝箱…</title><script>location.replace("../"+location.search+location.hash);</script></head><body><p>正在跳转至 <a href="../">大云的百宝箱</a>…</p></body></html>' > _site/h5/index.html
 
           # 将最新 GitHub Release 中的 APK 等安装包同源镜像到 _site/downloads/
@@ -86,14 +86,46 @@ jobs:
           ls -lh _site/downloads/ || true
           du -sh _site
 
-      - name: Setup GitHub Pages
+      - name: Publish clean static bundle to dayun25/box (https://dayun25.github.io/box/)
+        if: ${{ secrets.BOX_DEPLOY_KEY != '' }}
+        env:
+          BOX_DEPLOY_KEY: ${{ secrets.BOX_DEPLOY_KEY }}
+          TARGET_REPO: dayun25/box
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$BOX_DEPLOY_KEY" > ~/.ssh/box_deploy_key
+          chmod 600 ~/.ssh/box_deploy_key
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+
+          cd _site
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "deploy: sync from ${{ github.repository }}@${{ github.sha }}"
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/box_deploy_key -o IdentitiesOnly=yes" \
+            git push --force "git@github.com:${TARGET_REPO}.git" gh-pages:gh-pages
+          rm -rf .git ~/.ssh/box_deploy_key
+
+      - name: Assemble redirect stub for legacy /charades-miniprogram/ URL
+        run: |
+          set -euo pipefail
+          mkdir -p _old_site/h5 _old_site/download
+          printf '%s\n' '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"/><meta http-equiv="refresh" content="0;url=https://dayun25.github.io/box/"/><title>大云的百宝箱已启用短网址…</title><script>location.replace("https://dayun25.github.io/box/"+location.search+location.hash);</script></head><body><p>已启用短网址，正在跳转至 <a href="https://dayun25.github.io/box/">https://dayun25.github.io/box/</a>…</p></body></html>' > _old_site/index.html
+          cp _old_site/index.html _old_site/h5/index.html
+          printf '%s\n' '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"/><meta http-equiv="refresh" content="0;url=https://dayun25.github.io/box/download/"/><title>正在跳转至下载页…</title><script>location.replace("https://dayun25.github.io/box/download/"+location.search+location.hash);</script></head><body><p>正在跳转至 <a href="https://dayun25.github.io/box/download/">下载页</a>…</p></body></html>' > _old_site/download/index.html
+          touch _old_site/.nojekyll
+
+      - name: Setup GitHub Pages (legacy redirect)
         uses: actions/configure-pages@v5
 
-      - name: Upload Pages artifact
+      - name: Upload legacy redirect artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "_site"
+          path: "_old_site"
 
-      - name: Deploy to GitHub Pages
+      - name: Deploy legacy redirect to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
