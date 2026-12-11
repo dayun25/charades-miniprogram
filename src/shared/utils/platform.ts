@@ -463,3 +463,49 @@ export function shareTextNative(payload: { title?: string; summary: string; url?
 
   fallbackCopy();
 }
+
+/**
+ * 跨端安全返回：
+ * 解决 H5 浏览器在页面刷新、分享链接直达或历史栈异常时 uni.navigateBack() 静默失效卡死的问题。
+ */
+export function safeNavigateBack(fallbackUrl: string, useReLaunch = false): void {
+  const goFallback = () => {
+    if (useReLaunch) {
+      uni.reLaunch({ url: fallbackUrl });
+    } else {
+      uni.redirectTo({
+        url: fallbackUrl,
+        fail: () => uni.reLaunch({ url: fallbackUrl })
+      });
+    }
+  };
+
+  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+  if (pages.length <= 1) {
+    goFallback();
+    return;
+  }
+
+  // #ifdef H5
+  const beforeHref = typeof window !== 'undefined' ? window.location.href : '';
+  uni.navigateBack({
+    delta: 1,
+    fail: goFallback
+  });
+  if (beforeHref) {
+    setTimeout(() => {
+      if (typeof window !== 'undefined' && window.location.href === beforeHref) {
+        goFallback();
+      }
+    }, 280);
+  }
+  return;
+  // #endif
+
+  // #ifndef H5
+  uni.navigateBack({
+    delta: 1,
+    fail: goFallback
+  });
+  // #endif
+}

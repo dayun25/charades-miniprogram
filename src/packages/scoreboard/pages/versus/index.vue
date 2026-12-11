@@ -61,6 +61,7 @@ import { triggerVibrate } from '@/shared/utils/audio';
 import {
   lockScreenOrientation,
   requestWebLandscape,
+  safeNavigateBack,
   setKeepScreenOnSafe,
   supportsNativeWebOrientationLock
 } from '@/shared/utils/platform';
@@ -131,7 +132,7 @@ function onRequestFullscreen() {
 
 function onBack() {
   lockScreenOrientation('portrait');
-  uni.navigateBack();
+  safeNavigateBack('/packages/scoreboard/pages/board/index');
 }
 </script>
 

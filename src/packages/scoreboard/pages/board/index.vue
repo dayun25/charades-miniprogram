@@ -147,7 +147,7 @@
           hover-class="ink-btn-hover"
           @tap="onWebShareInvite"
         >
-          🔗 分享链接拉好友直达进房
+          🔗 邀请好友进房
         </view>
         <!-- #endif -->
         <view
@@ -710,7 +710,7 @@ import { onHide, onLoad, onShareAppMessage, onShow, onUnload } from '@dcloudio/u
 import { useAppStore } from '@/shared/stores/app';
 import { triggerVibrate } from '@/shared/utils/audio';
 import { generateRandomWebProfile, nextPresetAvatarUri } from '@/shared/utils/avatars';
-import { shareTextNative } from '@/shared/utils/platform';
+import { safeNavigateBack, shareTextNative } from '@/shared/utils/platform';
 import { processWechatAvatar } from '@/shared/utils/wechatProfile';
 import {
   encodeSessionSnapshot,
@@ -1259,11 +1259,7 @@ function formatClock(ts: number): string {
 }
 
 function onBack() {
-  uni.navigateBack({
-    fail() {
-      uni.redirectTo({ url: '/packages/scoreboard/pages/lobby/index' });
-    }
-  });
+  safeNavigateBack('/packages/scoreboard/pages/lobby/index');
 }
 
 onShareAppMessage(() => {

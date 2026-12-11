@@ -70,7 +70,7 @@ import { useCharadesStore, type CharadesRecord } from '../../store';
 import { getScoreBadge } from '../../utils/deck';
 import { getSettings } from '../../utils/storage';
 import { triggerVibrate } from '@/shared/utils/audio';
-import { lockScreenOrientation, shareTextNative } from '@/shared/utils/platform';
+import { lockScreenOrientation, safeNavigateBack, shareTextNative } from '@/shared/utils/platform';
 
 const charadesStore = useCharadesStore();
 
@@ -120,11 +120,7 @@ function onPlayAgain() {
 }
 
 function onBackHome() {
-  uni.navigateBack({
-    fail() {
-      uni.redirectTo({ url: '/packages/charades/pages/home/index' });
-    }
-  });
+  safeNavigateBack('/packages/charades/pages/home/index');
 }
 
 onShareAppMessage(() => {

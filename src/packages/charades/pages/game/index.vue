@@ -137,6 +137,7 @@ import {
   needsMotionPermission,
   requestMotionPermission,
   requestWebLandscape,
+  safeNavigateBack,
   setKeepScreenOnSafe,
   startAccelerometerSafe,
   stopAccelerometerSafe,
@@ -432,7 +433,7 @@ function finishRound() {
 }
 
 function onExitGame() {
-  uni.navigateBack();
+  safeNavigateBack('/packages/charades/pages/home/index');
 }
 
 onLoad((options) => {
@@ -440,7 +441,7 @@ onLoad((options) => {
   const deck = getDeckById(id);
   if (!deck || deck.words.length === 0) {
     uni.showToast({ title: '词库不存在或为空', icon: 'none' });
-    setTimeout(() => uni.navigateBack(), 800);
+    setTimeout(() => safeNavigateBack('/packages/charades/pages/home/index'), 800);
     return;
   }
 

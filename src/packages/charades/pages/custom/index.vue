@@ -117,7 +117,7 @@ import {
   type CustomDeck
 } from '../../utils/storage';
 import { parseBatchWords, validateDeckInput } from '../../utils/validator';
-import { lockScreenOrientation } from '@/shared/utils/platform';
+import { lockScreenOrientation, safeNavigateBack } from '@/shared/utils/platform';
 
 const COLOR_OPTIONS = ['#A7F3D0', '#FDE68A', '#FBCFE8', '#BFDBFE', '#FED7AA', '#DDD6FE'];
 const EMOJI_OPTIONS = ['✨', '🎉', '🔥', '🍻', '🎤', '🎯'];
@@ -155,11 +155,7 @@ onShow(() => {
 });
 
 function onBackHome() {
-  uni.navigateBack({
-    fail() {
-      uni.redirectTo({ url: '/packages/charades/pages/home/index' });
-    }
-  });
+  safeNavigateBack('/packages/charades/pages/home/index');
 }
 
 function onStartCreate() {

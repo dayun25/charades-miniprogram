@@ -303,6 +303,7 @@ import { onHide, onShareAppMessage, onShow, onUnload } from '@dcloudio/uni-app';
 import { useAppStore } from '@/shared/stores/app';
 import { triggerVibrate } from '@/shared/utils/audio';
 import { generateRandomWebProfile, nextPresetAvatarUri } from '@/shared/utils/avatars';
+import { safeNavigateBack } from '@/shared/utils/platform';
 import { processWechatAvatar } from '@/shared/utils/wechatProfile';
 import { useScoreboardStore } from '../../store';
 import { startLanRoomDiscovery } from '../../sync/lanUdp';
@@ -595,11 +596,7 @@ function onRerollAuthProfile() {
 }
 
 function onBackHub() {
-  uni.navigateBack({
-    fail() {
-      uni.reLaunch({ url: '/pages/hub/index' });
-    }
-  });
+  safeNavigateBack('/pages/hub/index', true);
 }
 
 onShareAppMessage(() => ({

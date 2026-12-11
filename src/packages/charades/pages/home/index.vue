@@ -259,7 +259,7 @@ import {
   getMixAllDeck
 } from '../../utils/deck';
 import { playSound, triggerVibrate } from '@/shared/utils/audio';
-import { lockScreenOrientation } from '@/shared/utils/platform';
+import { lockScreenOrientation, safeNavigateBack } from '@/shared/utils/platform';
 
 const PRESET_DURATIONS = [
   { sec: 60, label: '60秒' },
@@ -366,11 +366,7 @@ function onOpenCustom() {
 
 function onBackHub() {
   lockScreenOrientation('portrait');
-  uni.navigateBack({
-    fail() {
-      uni.reLaunch({ url: '/pages/hub/index' });
-    }
-  });
+  safeNavigateBack('/pages/hub/index', true);
 }
 
 onShareAppMessage(() => ({
