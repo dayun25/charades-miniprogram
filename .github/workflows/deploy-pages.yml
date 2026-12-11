@@ -87,12 +87,15 @@ jobs:
           du -sh _site
 
       - name: Publish clean static bundle to dayun25/box (https://dayun25.github.io/box/)
-        if: ${{ secrets.BOX_DEPLOY_KEY != '' }}
         env:
           BOX_DEPLOY_KEY: ${{ secrets.BOX_DEPLOY_KEY }}
           TARGET_REPO: dayun25/box
         run: |
           set -euo pipefail
+          if [ -z "$BOX_DEPLOY_KEY" ]; then
+            echo "BOX_DEPLOY_KEY is empty, skipping cross-repo push."
+            exit 0
+          fi
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$BOX_DEPLOY_KEY" > ~/.ssh/box_deploy_key
