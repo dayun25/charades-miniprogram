@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DayunPlaybox" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper_bg</item>
+        <item name="android:statusBarColor">@color/paper_bg</item>
+        <item name="android:navigationBarColor">@color/paper_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <color name="paper_bg">#FFFBF0</color>
+</resources>

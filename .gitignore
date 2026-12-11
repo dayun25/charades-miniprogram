@@ -1,14 +1,14 @@
-# 操作系统与编辑器临时文件
+node_modules/
+dist/
+_site/
+release-artifacts/
+.env.local
+.env.*.local
 .DS_Store
 Thumbs.db
-desktop.ini
-*.log
-.vscode/
-.idea/
-
-# 依赖与构建缓存（若后续引入 npm）
-node_modules/
-miniprogram_npm/
-
-# 微信开发者工具本地私有配置（含个人开发者路径等）
 project.private.config.json
+*.log
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

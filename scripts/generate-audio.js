@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SAMPLE_RATE = 22050;
-const OUT_DIR = path.join(__dirname, '..', 'assets', 'audio');
+const OUT_DIR = path.join(__dirname, '..', 'src', 'static', 'audio');
 
 /**
  * @param {Float32Array} samples 范围 [-1, 1]

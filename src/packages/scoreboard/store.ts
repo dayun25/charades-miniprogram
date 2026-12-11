@@ -1,0 +1,735 @@
+import { defineStore } from 'pinia';
+import { readStorage, writeStorage } from '@/shared/utils/storage';
+import { generateId, getOrCreateClientId, normalizeRoomCode } from '@/shared/utils/id';
+import { getActiveCloudProviderLabel } from '@/shared/utils/cloudConfig';
+import {
+  computeBoardState,
+  createSession,
+  decodeSessionSnapshot,
+  mergeEvents,
+  MIN_PLAYERS,
+  PLAYER_COLORS
+} from './engine';
+import { createCloudRouterAdapter } from './sync/cloudRouter';
+import { createLanUdpAdapter, isLanUdpSupported } from './sync/lanUdp';
+import type { CloudRoomMeta, RoomSyncAdapter } from './sync/types';
+import type {
+  BoardState,
+  ScoreEvent,
+  ScoreSession,
+  SyncConnectionState,
+  SyncMode
+} from './types';
+
+const SESSIONS_KEY = 'playbox_score_sessions_v1';
+const ACTIVE_SESSION_KEY = 'playbox_score_active_id_v1';
+const MAX_SAVED_SESSIONS = 30;
+
+let cloudSyncAdapter: RoomSyncAdapter = createCloudRouterAdapter();
+let lanSyncAdapter: RoomSyncAdapter = createLanUdpAdapter();
+let activeUnsubscribe: (() => void) | null = null;
+let subscribedKey: string | null = null;
+
+export function setScoreSyncAdapter(adapter: RoomSyncAdapter): void {
+  cloudSyncAdapter = adapter;
+}
+
+export function getScoreSyncAdapter(): RoomSyncAdapter {
+  return cloudSyncAdapter;
+}
+
+export function setLanSyncAdapter(adapter: RoomSyncAdapter): void {
+  lanSyncAdapter = adapter;
+}
+
+export function getLanSyncAdapter(): RoomSyncAdapter {
+  return lanSyncAdapter;
+}
+
+function getAdapterForMode(mode: SyncMode): RoomSyncAdapter | null {
+  if (mode === 'cloud') return cloudSyncAdapter;
+  if (mode === 'lan') return lanSyncAdapter;
+  return null;
+}
+
+function mergePlayersPreservingLocalAvatars(
+  localPlayers: ScoreSession['players'],
+  remotePlayers: ScoreSession['players']
+): ScoreSession['players'] {
+  const localById = new Map(localPlayers.map((p) => [p.id, p]));
+  return remotePlayers.map((rp) => {
+    const lp = localById.get(rp.id);
+    if (!rp.avatarUrl && lp?.avatarUrl) {
+      return { ...rp, avatarUrl: lp.avatarUrl };
+    }
+    return rp;
+  });
+}
+
+function sessionToMeta(session: ScoreSession): CloudRoomMeta {
+  return {
+    roomCode: session.roomCode || '',
+    title: session.title,
+    initialScore: session.initialScore,
+    quickSteps: session.quickSteps,
+    players: session.players,
+    hostClientId: session.hostClientId,
+    updatedAt: session.updatedAt
+  };
+}
+
+export const useScoreboardStore = defineStore('scoreboard', {
+  state: () => {
+    const saved = readStorage<ScoreSession[]>(SESSIONS_KEY, []);
+    const activeId = readStorage<string | null>(ACTIVE_SESSION_KEY, null);
+    return {
+      sessions: Array.isArray(saved) ? saved : ([] as ScoreSession[]),
+      activeSessionId: activeId,
+      syncState: 'local' as SyncConnectionState,
+      syncError: '',
+      lanPeerCount: 0,
+      manualSyncing: false
+    };
+  },
+
+  getters: {
+    activeSession(state): ScoreSession | null {
+      if (!state.activeSessionId) return null;
+      return state.sessions.find((s) => s.id === state.activeSessionId) || null;
+    },
+    activeBoard(): BoardState | null {
+      const session = this.activeSession;
+      if (!session) return null;
+      return computeBoardState(session);
+    },
+    recentSessions(state): ScoreSession[] {
+      return state.sessions
+        .slice()
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+    isCloudConfigured(): boolean {
+      return cloudSyncAdapter.isConfigured();
+    },
+    isLanSupported(): boolean {
+      return lanSyncAdapter.isConfigured() || isLanUdpSupported();
+    },
+    cloudProviderLabel(): string {
+      return getActiveCloudProviderLabel();
+    }
+  },
+
+  actions: {
+    persist() {
+      const trimmed = this.sessions
+        .slice()
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, MAX_SAVED_SESSIONS);
+      this.sessions = trimmed;
+      writeStorage(SESSIONS_KEY, trimmed);
+      writeStorage(ACTIVE_SESSION_KEY, this.activeSessionId);
+    },
+
+    selectSession(id: string) {
+      const exists = this.sessions.some((s) => s.id === id);
+      if (!exists) return;
+      this.activeSessionId = id;
+      this.persist();
+    },
+
+    startNewSession(input: {
+      title?: string;
+      playerCount: number;
+      playerNames?: string[];
+      playerAvatars?: string[];
+      playerClientIds?: string[];
+      initialScore?: number;
+      quickSteps?: number[];
+    }): ScoreSession {
+      const session = createSession({
+        ...input,
+        hostClientId: getOrCreateClientId()
+      });
+      this.sessions.unshift(session);
+      this.activeSessionId = session.id;
+      this.syncState = 'local';
+      this.syncError = '';
+      this.lanPeerCount = 0;
+      this.persist();
+      return session;
+    },
+
+    deleteSession(id: string) {
+      this.sessions = this.sessions.filter((s) => s.id !== id);
+      if (this.activeSessionId === id) {
+        this.disconnectLiveSync();
+        this.activeSessionId = this.sessions[0]?.id || null;
+      }
+      this.persist();
+    },
+
+    appendEvent(event: ScoreEvent) {
+      const session = this.activeSession;
+      if (!session) return;
+      session.events = mergeEvents(session.events, [event]);
+      session.updatedAt = Date.now();
+      this.persist();
+
+      const adapter = getAdapterForMode(session.syncMode);
+      if (adapter && session.roomCode && adapter.isConfigured()) {
+        adapter.notifyLocalActivity?.();
+        void adapter.pushEvents(session.roomCode, [event]).catch((err: unknown) => {
+          this.syncError = err instanceof Error ? err.message : '同步失败，已保存在本地';
+        });
+      }
+    },
+
+    addDelta(playerId: string, amount: number, actor = '我', note?: string) {
+      if (!Number.isFinite(amount) || amount === 0) return;
+      this.appendEvent({
+        id: generateId('ev'),
+        type: 'delta',
+        playerId,
+        amount: Math.round(amount * 100) / 100,
+        actor,
+        note: note?.trim() || undefined,
+        createdAt: Date.now()
+      });
+    },
+
+    addTransfer(
+      fromPlayerIds: string[],
+      toPlayerId: string,
+      amountPerFrom: number,
+      actor = '我',
+      note?: string
+    ) {
+      const validFroms = fromPlayerIds.filter((id) => id !== toPlayerId);
+      if (validFroms.length === 0 || !Number.isFinite(amountPerFrom) || amountPerFrom <= 0) return;
+      this.appendEvent({
+        id: generateId('ev'),
+        type: 'transfer',
+        fromPlayerIds: validFroms,
+        toPlayerId,
+        amountPerFrom: Math.round(amountPerFrom * 100) / 100,
+        actor,
+        note: note?.trim() || undefined,
+        createdAt: Date.now()
+      });
+    },
+
+    addBatch(deltas: Record<string, number>, actor = '我', note?: string) {
+      const clean: Record<string, number> = {};
+      let hasChange = false;
+      for (const [pid, val] of Object.entries(deltas)) {
+        if (Number.isFinite(val) && val !== 0) {
+          clean[pid] = Math.round(val * 100) / 100;
+          hasChange = true;
+        }
+      }
+      if (!hasChange) return;
+      this.appendEvent({
+        id: generateId('ev'),
+        type: 'batch',
+        deltas: clean,
+        actor,
+        note: note?.trim() || undefined,
+        createdAt: Date.now()
+      });
+    },
+
+    undoEvent(targetEventId: string, actor = '我') {
+      if (!targetEventId) return;
+      this.appendEvent({
+        id: generateId('ev'),
+        type: 'undo',
+        targetEventId,
+        actor,
+        createdAt: Date.now()
+      });
+    },
+
+    resetRound(actor = '我') {
+      this.appendEvent({
+        id: generateId('ev'),
+        type: 'reset',
+        actor,
+        createdAt: Date.now()
+      });
+    },
+
+    syncMetaToCloud() {
+      const session = this.activeSession;
+      if (!session || !session.roomCode) return;
+      const adapter = getAdapterForMode(session.syncMode);
+      if (!adapter || !adapter.isConfigured()) return;
+
+      adapter.notifyLocalActivity?.();
+      void adapter
+        .updateRoomMeta(session.roomCode, {
+          ...sessionToMeta(session),
+          updatedAt: Date.now()
+        })
+        .catch(() => {
+          // 保持本地更新不中断
+        });
+    },
+
+    addPlayer(name: string, avatarUrl?: string, clientId?: string) {
+      const session = this.activeSession;
+      if (!session) return;
+      const clean = name.trim().slice(0, 12) || `玩家${session.players.length + 1}`;
+      const cleanAvatar = (avatarUrl || '').trim();
+      session.players.push({
+        id: generateId('p'),
+        name: clean,
+        color: PLAYER_COLORS[session.players.length % PLAYER_COLORS.length],
+        active: true,
+        ...(cleanAvatar ? { avatarUrl: cleanAvatar } : {}),
+        ...(clientId ? { clientId } : {})
+      });
+      session.updatedAt = Date.now();
+      this.persist();
+      this.syncMetaToCloud();
+    },
+
+    renamePlayer(playerId: string, name: string) {
+      this.updatePlayerProfile(playerId, { name });
+    },
+
+    updatePlayerProfile(
+      playerId: string,
+      patch: { name?: string; avatarUrl?: string; clientId?: string }
+    ) {
+      const session = this.activeSession;
+      if (!session) return;
+      const target = session.players.find((p) => p.id === playerId);
+      if (!target) return;
+      let changed = false;
+      if (patch.name !== undefined) {
+        const clean = patch.name.trim().slice(0, 12);
+        if (clean && clean !== target.name) {
+          target.name = clean;
+          changed = true;
+        }
+      }
+      if (patch.avatarUrl !== undefined && patch.avatarUrl.trim() !== (target.avatarUrl || '')) {
+        target.avatarUrl = patch.avatarUrl.trim() || undefined;
+        changed = true;
+      }
+      if (patch.clientId !== undefined && patch.clientId !== target.clientId) {
+        target.clientId = patch.clientId || undefined;
+        changed = true;
+      }
+      if (!changed) return;
+      session.updatedAt = Date.now();
+      this.persist();
+      this.syncMetaToCloud();
+    },
+
+    claimOrJoinWithWechatProfile(input: {
+      nickname: string;
+      avatarUrl?: string;
+      targetPlayerId?: string;
+    }): { ok: boolean; action: 'claimed' | 'joined' } {
+      const session = this.activeSession;
+      if (!session) return { ok: false, action: 'joined' };
+      const myCid = getOrCreateClientId();
+      const cleanName = input.nickname.trim().slice(0, 12) || '微信好友';
+      const cleanAvatar = (input.avatarUrl || '').trim();
+
+      const explicitTarget = input.targetPlayerId
+        ? session.players.find((p) => p.id === input.targetPlayerId && p.active)
+        : undefined;
+      const alreadyMine = !explicitTarget
+        ? session.players.find((p) => p.active && p.clientId === myCid)
+        : undefined;
+      const target = explicitTarget || alreadyMine;
+
+      if (target) {
+        this.updatePlayerProfile(target.id, {
+          name: cleanName,
+          avatarUrl: cleanAvatar || target.avatarUrl,
+          clientId: myCid
+        });
+        return { ok: true, action: 'claimed' };
+      }
+
+      this.addPlayer(cleanName, cleanAvatar, myCid);
+      return { ok: true, action: 'joined' };
+    },
+
+    removePlayer(playerId: string): boolean {
+      const session = this.activeSession;
+      if (!session) return false;
+      const activePlayers = session.players.filter((p) => p.active);
+      if (activePlayers.length <= MIN_PLAYERS) return false;
+      const target = session.players.find((p) => p.id === playerId);
+      if (!target) return false;
+      target.active = false;
+      session.updatedAt = Date.now();
+      this.persist();
+      this.syncMetaToCloud();
+      return true;
+    },
+
+    updateSessionSettings(patch: { title?: string; initialScore?: number; quickSteps?: number[] }) {
+      const session = this.activeSession;
+      if (!session) return;
+      if (patch.title !== undefined && patch.title.trim()) {
+        session.title = patch.title.trim().slice(0, 16);
+      }
+      if (patch.initialScore !== undefined && Number.isFinite(patch.initialScore)) {
+        session.initialScore = Math.round(patch.initialScore * 100) / 100;
+      }
+      if (patch.quickSteps && patch.quickSteps.length > 0) {
+        const cleanSteps = patch.quickSteps.filter((n) => Number.isFinite(n) && n > 0).slice(0, 4);
+        if (cleanSteps.length > 0) {
+          session.quickSteps = cleanSteps;
+        }
+      }
+      session.updatedAt = Date.now();
+      this.persist();
+      this.syncMetaToCloud();
+    },
+
+    async enableLanRoom(): Promise<{ ok: boolean; roomCode?: string; message?: string }> {
+      const session = this.activeSession;
+      if (!session) return { ok: false, message: '当前没有进行中的对局' };
+      if (!lanSyncAdapter.isConfigured()) {
+        return {
+          ok: false,
+          message: '当前运行环境不支持局域网 UDP，请在微信小程序真机中使用'
+        };
+      }
+      try {
+        this.disconnectLiveSync();
+        this.syncState = 'lan-searching';
+        this.syncError = '';
+        this.lanPeerCount = 0;
+        const meta = await lanSyncAdapter.createRoom(session);
+        session.roomCode = meta.roomCode;
+        session.syncMode = 'lan';
+        session.updatedAt = Date.now();
+        this.persist();
+        this.connectLiveSync();
+        return { ok: true, roomCode: meta.roomCode };
+      } catch (err: unknown) {
+        this.syncState = 'offline';
+        const message = err instanceof Error ? err.message : '开启局域网房间失败';
+        this.syncError = message;
+        return { ok: false, message };
+      }
+    },
+
+    async enableCloudRoom(): Promise<{ ok: boolean; roomCode?: string; message?: string }> {
+      const session = this.activeSession;
+      if (!session) return { ok: false, message: '当前没有进行中的对局' };
+      if (!cloudSyncAdapter.isConfigured()) {
+        return {
+          ok: false,
+          message: '尚未配置跨网云同步（可在首页右上角配置免费的支付宝云或 MemFire）'
+        };
+      }
+      try {
+        this.disconnectLiveSync();
+        this.syncState = 'connecting';
+        this.syncError = '';
+        this.lanPeerCount = 0;
+        const meta = await cloudSyncAdapter.createRoom(session);
+        session.roomCode = meta.roomCode;
+        session.syncMode = 'cloud';
+        session.updatedAt = Date.now();
+        this.persist();
+        this.connectLiveSync();
+        return { ok: true, roomCode: meta.roomCode };
+      } catch (err: unknown) {
+        this.syncState = 'offline';
+        const message = err instanceof Error ? err.message : '开启跨网云房间失败';
+        this.syncError = message;
+        return { ok: false, message };
+      }
+    },
+
+    upsertJoinedSession(
+      code: string,
+      mode: 'lan' | 'cloud',
+      fetched: { meta: CloudRoomMeta; events: ScoreEvent[] }
+    ): ScoreSession {
+      const existing = this.sessions.find((s) => s.roomCode === code);
+      if (existing) {
+        existing.title = fetched.meta.title;
+        existing.initialScore = fetched.meta.initialScore;
+        existing.quickSteps = fetched.meta.quickSteps;
+        existing.players = mergePlayersPreservingLocalAvatars(existing.players, fetched.meta.players);
+        existing.events = mergeEvents(existing.events, fetched.events);
+        existing.syncMode = mode;
+        existing.updatedAt = Date.now();
+        this.activeSessionId = existing.id;
+        this.persist();
+        this.connectLiveSync();
+        return existing;
+      }
+
+      const created: ScoreSession = {
+        id: generateId('sb'),
+        roomCode: code,
+        title: fetched.meta.title,
+        initialScore: fetched.meta.initialScore,
+        quickSteps: fetched.meta.quickSteps,
+        players: fetched.meta.players,
+        events: mergeEvents([], fetched.events),
+        syncMode: mode,
+        hostClientId: fetched.meta.hostClientId,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      this.sessions.unshift(created);
+      this.activeSessionId = created.id;
+      this.persist();
+      this.connectLiveSync();
+      return created;
+    },
+
+    async joinLanRoom(
+      rawCode: string,
+      fallbackSnapshot?: string
+    ): Promise<{ ok: boolean; sessionId?: string; message?: string; usedFallback?: boolean }> {
+      const code = normalizeRoomCode(rawCode);
+      if (code.length < 4) {
+        return { ok: false, message: '请输入正确的房间号' };
+      }
+      if (!lanSyncAdapter.isConfigured()) {
+        if (fallbackSnapshot) {
+          const imported = this.importSharedSnapshot(fallbackSnapshot);
+          if (imported) {
+            return { ok: true, sessionId: imported.id, usedFallback: true };
+          }
+        }
+        return { ok: false, message: '当前环境不支持局域网 UDP，请在微信小程序真机中使用' };
+      }
+      try {
+        this.syncState = 'lan-searching';
+        this.syncError = '';
+        const fetched = await lanSyncAdapter.fetchRoom(code);
+        if (!fetched) {
+          if (fallbackSnapshot) {
+            const imported = decodeSessionSnapshot(fallbackSnapshot, getOrCreateClientId());
+            if (imported) {
+              imported.roomCode = code;
+              imported.syncMode = 'lan';
+              this.sessions.unshift(imported);
+              this.activeSessionId = imported.id;
+              this.persist();
+              this.connectLiveSync();
+              return {
+                ok: true,
+                sessionId: imported.id,
+                usedFallback: true,
+                message: '已先加载分享快照，待同 Wi-Fi 后将自动连上同步'
+              };
+            }
+          }
+          this.syncState = 'local';
+          return {
+            ok: false,
+            message: `未在同一 Wi-Fi/热点下搜索到房间 ${code}（请确认房主页面处于打开状态且在同一网络）`
+          };
+        }
+        const joined = this.upsertJoinedSession(code, 'lan', fetched);
+        return { ok: true, sessionId: joined.id };
+      } catch (err: unknown) {
+        this.syncState = 'offline';
+        const message = err instanceof Error ? err.message : '加入局域网房间失败';
+        this.syncError = message;
+        return { ok: false, message };
+      }
+    },
+
+    async joinCloudRoom(rawCode: string): Promise<{ ok: boolean; sessionId?: string; message?: string }> {
+      const code = normalizeRoomCode(rawCode);
+      if (code.length < 4) {
+        return { ok: false, message: '请输入正确的房间号' };
+      }
+      if (!cloudSyncAdapter.isConfigured()) {
+        return { ok: false, message: '尚未配置跨网云同步参数，无法连接云端房间' };
+      }
+      try {
+        this.syncState = 'connecting';
+        this.syncError = '';
+        const fetched = await cloudSyncAdapter.fetchRoom(code);
+        if (!fetched) {
+          this.syncState = 'local';
+          return { ok: false, message: `未找到云端房间 ${code}` };
+        }
+        const joined = this.upsertJoinedSession(code, 'cloud', fetched);
+        return { ok: true, sessionId: joined.id };
+      } catch (err: unknown) {
+        this.syncState = 'offline';
+        const message = err instanceof Error ? err.message : '加入云端房间失败';
+        this.syncError = message;
+        return { ok: false, message };
+      }
+    },
+
+    async joinRoomAuto(
+      rawCode: string,
+      hintMode?: 'lan' | 'cloud',
+      fallbackSnapshot?: string
+    ): Promise<{
+      ok: boolean;
+      sessionId?: string;
+      mode?: 'lan' | 'cloud';
+      message?: string;
+      usedFallback?: boolean;
+    }> {
+      if (hintMode === 'lan') {
+        const res = await this.joinLanRoom(rawCode, fallbackSnapshot);
+        return res.ok ? { ...res, mode: 'lan' } : res;
+      }
+      if (hintMode === 'cloud') {
+        const res = await this.joinCloudRoom(rawCode);
+        return res.ok ? { ...res, mode: 'cloud' } : res;
+      }
+
+      // 自动探测：先尝试已配置的跨网云房间（速度快），若未找到或未配置云端，再尝试局域网 UDP
+      if (cloudSyncAdapter.isConfigured()) {
+        const cloudRes = await this.joinCloudRoom(rawCode);
+        if (cloudRes.ok) {
+          return { ...cloudRes, mode: 'cloud' };
+        }
+        if (lanSyncAdapter.isConfigured()) {
+          const lanRes = await this.joinLanRoom(rawCode, fallbackSnapshot);
+          if (lanRes.ok) {
+            return { ...lanRes, mode: 'lan' };
+          }
+        }
+        return cloudRes;
+      }
+
+      if (lanSyncAdapter.isConfigured()) {
+        const lanRes = await this.joinLanRoom(rawCode, fallbackSnapshot);
+        return lanRes.ok ? { ...lanRes, mode: 'lan' } : lanRes;
+      }
+
+      return {
+        ok: false,
+        message: '未配置云同步且当前环境不支持局域网 UDP'
+      };
+    },
+
+    async manualSyncNow(): Promise<boolean> {
+      const session = this.activeSession;
+      if (!session || !session.roomCode) return false;
+      const adapter = getAdapterForMode(session.syncMode);
+      if (!adapter || !adapter.isConfigured()) return false;
+      if (this.manualSyncing) return false;
+
+      this.manualSyncing = true;
+      try {
+        if (adapter.triggerManualSync) {
+          await adapter.triggerManualSync();
+        } else {
+          const fetched = await adapter.fetchRoom(session.roomCode);
+          if (fetched) {
+            session.events = mergeEvents(session.events, fetched.events);
+            session.title = fetched.meta.title;
+            session.initialScore = fetched.meta.initialScore;
+            session.quickSteps = fetched.meta.quickSteps;
+            session.players = fetched.meta.players;
+            session.updatedAt = Math.max(session.updatedAt, fetched.meta.updatedAt);
+            this.persist();
+          }
+        }
+        return true;
+      } catch (err: unknown) {
+        this.syncError = err instanceof Error ? err.message : '手动同步失败';
+        return false;
+      } finally {
+        this.manualSyncing = false;
+      }
+    },
+
+    connectLiveSync() {
+      const session = this.activeSession;
+      if (!session || !session.roomCode || session.syncMode === 'local') {
+        this.disconnectLiveSync();
+        this.syncState = 'local';
+        this.lanPeerCount = 0;
+        return;
+      }
+
+      const adapter = getAdapterForMode(session.syncMode);
+      if (!adapter || !adapter.isConfigured()) {
+        this.disconnectLiveSync();
+        this.syncState = 'local';
+        return;
+      }
+
+      const key = `${session.syncMode}:${session.roomCode}`;
+      if (subscribedKey === key && activeUnsubscribe) {
+        return;
+      }
+      this.disconnectLiveSync();
+
+      const targetSessionId = session.id;
+      const roomCode = session.roomCode;
+      subscribedKey = key;
+
+      activeUnsubscribe = adapter.subscribe(roomCode, {
+        onEvents: (remoteEvents) => {
+          const cur = this.sessions.find((s) => s.id === targetSessionId);
+          if (!cur) return;
+          const prevLen = cur.events.length;
+          cur.events = mergeEvents(cur.events, remoteEvents);
+          if (cur.events.length !== prevLen) {
+            cur.updatedAt = Date.now();
+            this.persist();
+          }
+        },
+        onMetaUpdate: (meta) => {
+          const cur = this.sessions.find((s) => s.id === targetSessionId);
+          if (!cur) return;
+          cur.title = meta.title;
+          cur.initialScore = meta.initialScore;
+          cur.quickSteps = meta.quickSteps;
+          cur.players = mergePlayersPreservingLocalAvatars(cur.players, meta.players);
+          cur.updatedAt = Math.max(cur.updatedAt, meta.updatedAt);
+          this.persist();
+        },
+        onStatusChange: (status) => {
+          this.syncState = status;
+        },
+        onPeerCountChange: (count) => {
+          this.lanPeerCount = count;
+        },
+        getSessionSnapshot: () => {
+          const cur = this.sessions.find((s) => s.id === targetSessionId);
+          if (!cur) return null;
+          return {
+            meta: sessionToMeta(cur),
+            events: cur.events
+          };
+        }
+      });
+    },
+
+    disconnectLiveSync() {
+      if (activeUnsubscribe) {
+        activeUnsubscribe();
+        activeUnsubscribe = null;
+      }
+      subscribedKey = null;
+      this.lanPeerCount = 0;
+    },
+
+    importSharedSnapshot(encoded: string): ScoreSession | null {
+      const imported = decodeSessionSnapshot(encoded, getOrCreateClientId());
+      if (!imported) return null;
+      this.sessions.unshift(imported);
+      this.activeSessionId = imported.id;
+      this.syncState = 'local';
+      this.persist();
+      return imported;
+    }
+  }
+});

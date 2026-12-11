@@ -1,0 +1,245 @@
+<template>
+  <view class="vs-shell landscape-viewport">
+    <!-- 顶部悬浮控制条 -->
+    <view class="vs-hud">
+      <view class="hud-chip" hover-class="ink-btn-hover" @tap="onBack">← 返回</view>
+      <view class="hud-center">
+        <view class="hud-chip" hover-class="ink-btn-hover" @tap="swapped = !swapped">⇄ 换边</view>
+        <view
+          class="hud-chip"
+          :class="{ 'hud-disabled': !board?.lastUndoableEventId }"
+          hover-class="ink-btn-hover"
+          @tap="onUndo"
+        >
+          ↩ 撤销
+        </view>
+        <view class="hud-chip hud-danger" hover-class="ink-btn-hover" @tap="onReset">清零</view>
+      </view>
+      <view class="hud-spacer"></view>
+    </view>
+
+    <!-- 左右两大翻牌计分区 -->
+    <view class="vs-split">
+      <view
+        v-for="item in displayPair"
+        :key="item.player.id"
+        class="vs-side"
+        :style="{ backgroundColor: item.player.color }"
+        @tap="onDelta(item.player.id, 1)"
+      >
+        <view class="side-name-pill">
+          <image
+            v-if="item.player.avatarUrl"
+            class="vs-avatar"
+            :src="item.player.avatarUrl"
+            mode="aspectFill"
+          />
+          <text v-if="item.isLeader">👑 </text>
+          <text>{{ item.player.name }}</text>
+        </view>
+
+        <text class="side-score tabular-nums">{{ formatScoreNumber(item.score) }}</text>
+
+        <view class="side-bottom" @tap.stop>
+          <text class="side-hint">点卡片 +1</text>
+          <view class="side-btn side-btn-plus" hover-class="ink-btn-hover" @tap="onDelta(item.player.id, 1)">
+            +1
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
+import { useAppStore } from '@/shared/stores/app';
+import { triggerVibrate } from '@/shared/utils/audio';
+import { lockScreenOrientation, setKeepScreenOnSafe } from '@/shared/utils/platform';
+import { formatScoreNumber } from '../../engine';
+import { useScoreboardStore } from '../../store';
+
+const appStore = useAppStore();
+const store = useScoreboardStore();
+const swapped = ref(false);
+
+const board = computed(() => store.activeBoard);
+const displayPair = computed(() => {
+  const list = (board.value?.standings || []).slice(0, 2);
+  return swapped.value ? list.slice().reverse() : list;
+});
+
+onLoad(() => {
+  setKeepScreenOnSafe(true);
+  store.connectLiveSync();
+});
+
+onShow(() => {
+  lockScreenOrientation('landscape');
+});
+
+onUnload(() => {
+  lockScreenOrientation('portrait');
+  setKeepScreenOnSafe(false);
+});
+
+function onDelta(playerId: string, amount: number) {
+  store.addDelta(playerId, amount, appStore.nickname);
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
+function onUndo() {
+  const id = board.value?.lastUndoableEventId;
+  if (!id) return;
+  store.undoEvent(id, appStore.nickname);
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
+function onReset() {
+  uni.showModal({
+    title: '清零比分',
+    content: '确认把双方比分清零吗？（可在撤销中找回）',
+    confirmColor: '#BE123C',
+    success(res) {
+      if (res.confirm) {
+        store.resetRound(appStore.nickname);
+        triggerVibrate('finish', appStore.vibrateEnabled);
+      }
+    }
+  });
+}
+
+function onBack() {
+  uni.navigateBack();
+}
+</script>
+
+<style scoped>
+.vs-shell {
+  position: relative;
+  background-color: #1A1A2E;
+}
+
+.vs-hud {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: calc(16px + env(safe-area-inset-left));
+  right: calc(16px + env(safe-area-inset-right));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.hud-center {
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.hud-spacer {
+  width: 90px;
+}
+
+.hud-chip {
+  pointer-events: auto;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 2px solid #1A1A2E;
+  background-color: #FFFBF0;
+  box-shadow: 0 3px 0 #1A1A2E;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #1A1A2E;
+}
+
+.hud-danger {
+  background-color: #FFE4E6;
+  color: #BE123C;
+}
+
+.hud-disabled {
+  opacity: 0.45;
+}
+
+.vs-split {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  gap: 4px;
+  background-color: #1A1A2E;
+}
+
+.vs-side {
+  flex: 1;
+  height: 100%;
+  padding: calc(env(safe-area-inset-top) + 52px) 22px calc(env(safe-area-inset-bottom) + 18px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.side-name-pill {
+  background-color: rgba(255, 255, 255, 0.85);
+  border: 2px solid #1A1A2E;
+  border-radius: 999px;
+  padding: 5px 16px;
+  font-size: 16px;
+  font-weight: 900;
+  color: #1A1A2E;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vs-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid #1A1A2E;
+}
+
+.side-score {
+  font-size: clamp(84px, 34vh, 148px);
+  font-weight: 900;
+  line-height: 1;
+  color: #1A1A2E;
+}
+
+.side-bottom {
+  width: 100%;
+  max-width: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.side-btn {
+  width: 60px;
+  height: 44px;
+  border-radius: 14px;
+  border: 2px solid #1A1A2E;
+  box-shadow: 0 3px 0 #1A1A2E;
+  background-color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.side-btn-plus {
+  background-color: #1A1A2E;
+  color: #FFD233;
+}
+
+.side-hint {
+  font-size: 12px;
+  font-weight: 800;
+  color: rgba(26, 26, 46, 0.7);
+}
+</style>

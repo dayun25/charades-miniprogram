@@ -1,0 +1,93 @@
+name: Deploy Release Page & H5 to GitHub Pages
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published, edited, released]
+  workflow_run:
+    workflows: ["Build & Publish Android APK Release"]
+    types: [completed]
+  push:
+    branches:
+      - main
+    paths:
+      - "site/**"
+      - "src/**"
+      - "index.html"
+      - "package.json"
+      - ".github/workflows/deploy-pages.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies & build H5 online preview
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:h5
+
+      - name: Assemble GitHub Pages site with mirrored Release APK & multi-CDN manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOWNLOAD_MIRROR_PREFIXES: ${{ vars.DOWNLOAD_MIRROR_PREFIXES || '' }}
+          DOWNLOAD_MIRROR_BASE_URL: ${{ vars.DOWNLOAD_MIRROR_BASE_URL || '' }}
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          mkdir -p _site/downloads _site/h5
+          cp site/index.html _site/index.html
+          cp -R dist/build/h5/. _site/h5/
+
+          # 将最新 GitHub Release 中的 APK 等安装包同源镜像到 _site/downloads/
+          # 同时生成多国内加速源 manifest.json（本站同源直链 + ghfast.top + gh-proxy.com + 自定义镜像）
+          LATEST_JSON="$(gh api "repos/${{ github.repository }}/releases/latest" || true)"
+          if [ -n "$LATEST_JSON" ]; then
+            LATEST_TAG="$(printf '%s' "$LATEST_JSON" | node -e 'const d = JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d.tag_name || "");')"
+            if [ -n "$LATEST_TAG" ]; then
+              echo "Mirroring release assets for $LATEST_TAG into _site/downloads/..."
+              gh release download "$LATEST_TAG" -R "${{ github.repository }}" --dir _site/downloads --clobber || true
+              printf '%s' "$LATEST_JSON" | node scripts/build-release-manifest.mjs _site/downloads
+            fi
+          fi
+
+          touch _site/.nojekyll
+          ls -lh _site/downloads/ || true
+          du -sh _site
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

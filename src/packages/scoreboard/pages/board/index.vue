@@ -1,0 +1,2227 @@
+<template>
+  <view class="board-page">
+    <!-- 顶部栏 -->
+    <view class="top-bar">
+      <view class="top-left">
+        <view class="icon-btn" hover-class="ink-btn-hover" @tap="onBack">←</view>
+        <view class="title-col">
+          <text class="board-title">{{ session?.title || '计分板' }}</text>
+          <view class="sync-badge" @tap="openRoomModal">
+            <view class="sync-dot" :class="`st-${store.syncState}`"></view>
+            <text class="sync-txt">{{ syncBadgeText }}</text>
+          </view>
+        </view>
+      </view>
+      <view class="top-right">
+        <view
+          class="profile-pill-btn"
+          hover-class="ink-btn-hover"
+          @tap="openWechatClaimModal"
+        >
+          <image
+            v-if="appStore.avatarUrl"
+            class="mini-top-avatar"
+            :src="appStore.avatarUrl"
+            mode="aspectFill"
+          />
+          <text v-else class="mini-top-ico">👤</text>
+          <text class="mini-top-txt">{{ hasBoundSeat ? '名片' : '认领' }}</text>
+        </view>
+        <view
+          v-if="session && session.syncMode !== 'local' && session.roomCode"
+          class="sync-now-btn"
+          hover-class="ink-btn-hover"
+          @tap="onManualSync"
+        >
+          {{ store.manualSyncing ? '…' : '🔄' }}
+        </view>
+        <view v-if="standings.length === 2" class="vs-btn" hover-class="ink-btn-hover" @tap="onOpenVersus">
+          🖥️ 横屏
+        </view>
+      </view>
+    </view>
+
+    <!-- 2 人大屏对决布局（仅保留 + 加分，支持微信头像） -->
+    <view v-if="standings.length === 2" class="duel-wrap">
+      <view
+        v-for="item in standings"
+        :key="item.player.id"
+        class="duel-card"
+        :style="{ backgroundColor: item.player.color }"
+      >
+        <view class="duel-head" @tap="openPlayerModal(item.player.id)">
+          <view class="duel-name-row">
+            <image
+              v-if="item.player.avatarUrl"
+              class="duel-avatar"
+              :src="item.player.avatarUrl"
+              mode="aspectFill"
+            />
+            <text v-if="item.isLeader" class="crown">👑</text>
+            <text class="duel-name">{{ item.player.name }}</text>
+          </view>
+          <text class="duel-edit">头像/改名 ✎</text>
+        </view>
+
+        <view class="duel-score-row">
+          <text class="duel-score tabular-nums" @tap="openPlayerModal(item.player.id)">
+            {{ formatScoreNumber(item.score) }}
+          </text>
+          <view
+            class="big-step-btn big-step-plus"
+            hover-class="ink-btn-hover"
+            @tap="onQuickDelta(item.player.id, firstStep)"
+          >
+            +{{ firstStep }}
+          </view>
+        </view>
+
+        <view class="duel-steps">
+          <view
+            v-for="step in quickSteps"
+            :key="`p_${step}`"
+            class="step-pill step-pill-plus"
+            hover-class="ink-btn-hover"
+            @tap="onQuickDelta(item.player.id, step)"
+          >
+            +{{ step }}
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 不限人数通用卡片网格布局（仅保留 + 加分，展示微信头像） -->
+    <view v-else class="multi-grid">
+      <view
+        v-for="item in standings"
+        :key="item.player.id"
+        class="ink-box player-card"
+      >
+        <view class="p-bar" :style="{ backgroundColor: item.player.color }"></view>
+        <view class="p-body" @tap="openPlayerModal(item.player.id)">
+          <view class="p-head">
+            <view class="p-name-wrap">
+              <image
+                v-if="item.player.avatarUrl"
+                class="p-avatar"
+                :src="item.player.avatarUrl"
+                mode="aspectFill"
+              />
+              <text v-if="item.isLeader" class="crown-sm">👑</text>
+              <text class="p-name">{{ item.player.name }}</text>
+            </view>
+            <text
+              class="p-delta tabular-nums"
+              :class="item.deltaFromInitial > 0 ? 'pos' : item.deltaFromInitial < 0 ? 'neg' : ''"
+            >
+              {{ formatSignedScore(item.deltaFromInitial) }}
+            </text>
+          </view>
+          <text class="p-score tabular-nums">{{ formatScoreNumber(item.score) }}</text>
+        </view>
+        <view class="p-quick">
+          <view
+            class="pq-btn pq-plus-only"
+            hover-class="ink-btn-hover"
+            @tap="onQuickDelta(item.player.id, firstStep)"
+          >
+            +{{ firstStep }}
+          </view>
+        </view>
+      </view>
+
+      <!-- 快捷加人 / 微信邀请卡（无需提前选人数，随时加人或拉好友进房） -->
+      <view class="add-player-card">
+        <button
+          v-if="session && session.syncMode !== 'local'"
+          class="add-card-btn add-card-invite"
+          hover-class="ink-btn-hover"
+          open-type="share"
+        >
+          📣 微信邀请好友加入
+        </button>
+        <view
+          class="add-card-btn"
+          hover-class="ink-btn-hover"
+          @tap="openManageModal"
+        >
+          ＋ 手动添加玩家
+        </view>
+      </view>
+    </view>
+
+    <!-- 底部汇总提示条 -->
+    <view v-if="board" class="summary-strip">
+      <text class="sum-txt">
+        本轮共 {{ board.activeEventCount }} 笔
+        {{ board.isZeroSum ? ' · 账目平衡 ✓' : ` · 总净分 ${formatSignedScore(board.netDeltaSum)}` }}
+      </text>
+      <text class="sum-tip" @tap="openManageModal">管理玩家 / 设置 ⚙️</text>
+    </view>
+
+    <!-- 底部常驻操作坞 -->
+    <view class="dock-bar">
+      <view
+        class="dock-btn"
+        :class="{ 'dock-disabled': !board?.lastUndoableEventId }"
+        hover-class="ink-btn-hover"
+        @tap="onUndoLast"
+      >
+        ↩ 撤销
+      </view>
+      <view
+        class="dock-btn dock-transfer"
+        hover-class="ink-btn-hover"
+        @tap="openTransferModal"
+      >
+        💸 划账记一笔
+      </view>
+      <view class="dock-btn" hover-class="ink-btn-hover" @tap="showHistory = true">
+        📜 流水
+      </view>
+      <view class="dock-btn dock-settle" hover-class="ink-btn-hover" @tap="showSettle = true">
+        🧾 结账
+      </view>
+    </view>
+
+    <!-- 弹窗 1：单人精准加分 / 微信头像昵称绑定 -->
+    <view v-if="activePlayer" class="modal-mask" @tap="activePlayerId = ''">
+      <view class="ink-box sheet-card" @tap.stop>
+        <view class="sheet-head">
+          <view class="sheet-title-row">
+            <button
+              class="sheet-avatar-btn"
+              open-type="chooseAvatar"
+              @chooseavatar="onChooseActivePlayerAvatar"
+            >
+              <image
+                v-if="activePlayer.avatarUrl"
+                class="sheet-avatar-img"
+                :src="activePlayer.avatarUrl"
+                mode="aspectFill"
+              />
+              <view
+                v-else
+                class="sheet-avatar-dot"
+                :style="{ backgroundColor: activePlayer.color }"
+              >
+                👤
+              </view>
+            </button>
+            <text class="sheet-title">{{ activePlayer.name }}</text>
+            <text class="sheet-cur tabular-nums">
+              当前 {{ formatScoreNumber(board?.scoreMap[activePlayer.id] ?? 0) }}
+            </text>
+          </view>
+          <view class="close-x" @tap="activePlayerId = ''">✕</view>
+        </view>
+
+        <view class="step-grid">
+          <view
+            v-for="s in quickSteps"
+            :key="`pp_${s}`"
+            class="ink-btn step-item step-pos"
+            hover-class="ink-btn-hover"
+            @tap="onPlayerQuickStep(s)"
+          >
+            +{{ s }}
+          </view>
+        </view>
+
+        <view class="custom-delta-row">
+          <input
+            v-model="customDeltaInput"
+            class="delta-input"
+            type="digit"
+            placeholder="输入加分数值（如 15）"
+          />
+          <view class="ink-btn ink-btn-primary delta-act-wide" hover-class="ink-btn-hover" @tap="onSubmitCustomDelta">
+            + 加分
+          </view>
+        </view>
+
+        <view class="rename-row">
+          <input
+            v-model="renameInput"
+            class="rename-input"
+            type="nickname"
+            placeholder="点此获取微信昵称或改名"
+            :maxlength="12"
+            @blur="onRenameBlur"
+            @change="onRenameBlur"
+          />
+          <view class="ink-btn rename-btn" hover-class="ink-btn-hover" @tap="onConfirmRename">保存</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 弹窗 2：玩家间划账（零和记一笔 — 麻将/扑克神器） -->
+    <view v-if="showTransfer" class="modal-mask" @tap="showTransfer = false">
+      <view class="ink-box sheet-card" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">💸 划账记一笔（谁给谁）</text>
+          <view class="close-x" @tap="showTransfer = false">✕</view>
+        </view>
+
+        <view class="tf-section">
+          <view class="tf-label-row">
+            <text class="tf-label">1. 谁赢了（得分人）</text>
+          </view>
+          <view class="tf-chips">
+            <view
+              v-for="s in standings"
+              :key="`to_${s.player.id}`"
+              class="tf-chip"
+              :class="{ 'tf-chip-win': transferTo === s.player.id }"
+              @tap="onPickTransferTo(s.player.id)"
+            >
+              {{ s.player.name }}
+            </view>
+          </view>
+        </view>
+
+        <view class="tf-section">
+          <view class="tf-label-row">
+            <text class="tf-label">2. 谁给分（可多选，如 3 家给 1 家）</text>
+            <text v-if="transferTo" class="tf-all" @tap="onSelectAllOthers">其余全选</text>
+          </view>
+          <view class="tf-chips">
+            <view
+              v-for="s in standings"
+              :key="`from_${s.player.id}`"
+              class="tf-chip"
+              :class="{
+                'tf-chip-pay': transferFroms.includes(s.player.id),
+                'tf-chip-disabled': transferTo === s.player.id
+              }"
+              @tap="onToggleTransferFrom(s.player.id)"
+            >
+              {{ s.player.name }}
+            </view>
+          </view>
+        </view>
+
+        <view class="tf-section">
+          <text class="tf-label">3. 每位付分人给多少分</text>
+          <view class="tf-quick-row">
+            <view
+              v-for="val in transferQuickValues"
+              :key="val"
+              class="tf-num-chip"
+              :class="{ 'tf-num-on': transferAmount === String(val) }"
+              @tap="transferAmount = String(val)"
+            >
+              {{ val }}
+            </view>
+          </view>
+          <input
+            v-model="transferAmount"
+            class="delta-input"
+            type="digit"
+            placeholder="或直接输入任意分值"
+          />
+          <input
+            v-model="transferNote"
+            class="note-input"
+            placeholder="备注（可选，如：自摸 / 清一色 / 犯规）"
+            :maxlength="16"
+          />
+        </view>
+
+        <view class="tf-preview" v-if="transferPreviewText">
+          {{ transferPreviewText }}
+        </view>
+
+        <view class="ink-btn ink-btn-primary tf-submit" hover-class="ink-btn-hover" @tap="onSubmitTransfer">
+          确认记账
+        </view>
+      </view>
+    </view>
+
+    <!-- 弹窗 3：记分流水抽屉 -->
+    <view v-if="showHistory" class="modal-mask" @tap="showHistory = false">
+      <view class="ink-box sheet-card sheet-tall" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">📜 记分流水（{{ board?.activeEventCount || 0 }} 笔有效）</text>
+          <view class="close-x" @tap="showHistory = false">✕</view>
+        </view>
+        <view v-if="!board || board.history.length === 0" class="empty-tip">还没有记分流水</view>
+        <scroll-view v-else class="hist-scroll" scroll-y>
+          <view
+            v-for="row in board.history"
+            :key="row.event.id"
+            class="log-row"
+            :class="{ 'log-undone': row.isUndone }"
+          >
+            <view class="log-left">
+              <text class="log-text">{{ row.summary }}</text>
+              <text class="log-sub">
+                {{ formatClock(row.event.createdAt) }} · {{ row.event.actor }}
+                {{ row.isUndone ? ' · 已撤销' : '' }}
+              </text>
+            </view>
+            <view
+              v-if="row.canUndo"
+              class="log-undo"
+              @tap="onUndoSpecific(row.event.id)"
+            >
+              撤销
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
+
+    <!-- 弹窗 4：战绩结账单（最少转账方案 + 微信分享） -->
+    <view v-if="showSettle" class="modal-mask" @tap="showSettle = false">
+      <view class="ink-box sheet-card sheet-tall" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">🧾 本局结账单</text>
+          <view class="close-x" @tap="showSettle = false">✕</view>
+        </view>
+
+        <scroll-view class="hist-scroll" scroll-y>
+          <view class="settle-block">
+            <text class="settle-h">最终排名</text>
+            <view
+              v-for="item in sortedStandings"
+              :key="item.player.id"
+              class="rank-row"
+            >
+              <view class="rank-left">
+                <text class="rank-num">#{{ item.rank }}</text>
+                <image
+                  v-if="item.player.avatarUrl"
+                  class="rank-avatar"
+                  :src="item.player.avatarUrl"
+                  mode="aspectFill"
+                />
+                <view v-else class="color-dot" :style="{ backgroundColor: item.player.color }"></view>
+                <text class="rank-name">{{ item.player.name }}</text>
+              </view>
+              <view class="rank-right tabular-nums">
+                <text class="rank-score">{{ formatScoreNumber(item.score) }}</text>
+                <text
+                  class="rank-net"
+                  :class="item.deltaFromInitial > 0 ? 'pos' : item.deltaFromInitial < 0 ? 'neg' : ''"
+                >
+                  ({{ formatSignedScore(item.deltaFromInitial) }})
+                </text>
+              </view>
+            </view>
+          </view>
+
+          <view class="settle-block">
+            <view class="settle-head-row">
+              <text class="settle-h">推荐结账方案（最少转账）</text>
+              <text v-if="!board?.isZeroSum" class="warn-tag">非零和局仅供参考</text>
+            </view>
+            <view v-if="!board || board.settlement.length === 0" class="empty-tip">
+              大家平分秋色，无需互相转账！
+            </view>
+            <view v-else class="transfer-list">
+              <view
+                v-for="(tr, i) in board.settlement"
+                :key="i"
+                class="tr-row"
+              >
+                <text class="tr-from">{{ tr.fromName }}</text>
+                <text class="tr-arrow">→ 给 →</text>
+                <text class="tr-to">{{ tr.toName }}</text>
+                <text class="tr-amt tabular-nums">{{ formatScoreNumber(tr.amount) }}</text>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+
+        <view class="settle-actions">
+          <button class="ink-btn ink-btn-yellow share-btn" hover-class="ink-btn-hover" open-type="share">
+            📣 转发账单到微信群
+          </button>
+          <view class="ink-btn ink-btn-danger reset-btn" hover-class="ink-btn-hover" @tap="onConfirmReset">
+            清零开新局
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 弹窗 5：联机房间与分享（支持局域网 UDP 实时 + 跨网支付宝云/MemFire） -->
+    <view v-if="showRoomModal" class="modal-mask" @tap="showRoomModal = false">
+      <view class="ink-box sheet-card" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">
+            {{ session?.syncMode === 'lan' ? '📶 局域网实时房（免流量 ¥0）' : '☁️ 多人实时房间同步' }}
+          </text>
+          <view class="close-x" @tap="showRoomModal = false">✕</view>
+        </view>
+
+        <!-- 局域网实时房 -->
+        <block v-if="session?.syncMode === 'lan' && session?.roomCode">
+          <view class="room-code-box">
+            <text class="rc-label">局域网房间号（同 Wi-Fi / 热点自动发现，也可输码进房）</text>
+            <text class="rc-val tabular-nums">{{ session.roomCode }}</text>
+            <text class="rc-state">当前状态：{{ syncBadgeText }}</text>
+          </view>
+          <text class="room-tip">
+            提示：请让同桌好友连在同一个 Wi-Fi（或连你开的手机热点），对方打开「全能计分板」大厅会自动搜到本房间并一键加入。
+          </text>
+          <view class="room-btns">
+            <view class="ink-btn room-btn" hover-class="ink-btn-hover" @tap="onCopyRoomCode">复制房间号</view>
+            <view class="ink-btn room-btn-lan" hover-class="ink-btn-hover" @tap="onManualSync">🔄 同步一下</view>
+            <button class="ink-btn ink-btn-yellow room-btn" hover-class="ink-btn-hover" open-type="share">
+              转发邀请
+            </button>
+          </view>
+          <view
+            v-if="store.isCloudConfigured"
+            class="switch-mode-link"
+            @tap="onUpgradeToCloud"
+          >
+            有人不在同一 Wi-Fi？点此升级为跨网云房间 →
+          </view>
+        </block>
+
+        <!-- 跨网云房间 -->
+        <block v-else-if="session?.syncMode === 'cloud' && session?.roomCode">
+          <view class="room-code-box">
+            <text class="rc-label">跨网房间号（4G/5G 通用 · {{ store.cloudProviderLabel }}）</text>
+            <text class="rc-val tabular-nums">{{ session.roomCode }}</text>
+            <text class="rc-state">当前状态：{{ syncBadgeText }}</text>
+          </view>
+          <view class="room-btns">
+            <view class="ink-btn room-btn" hover-class="ink-btn-hover" @tap="onCopyRoomCode">复制房间号</view>
+            <view class="ink-btn room-btn-lan" hover-class="ink-btn-hover" @tap="onManualSync">
+              {{ store.manualSyncing ? '同步中…' : '🔄 立即同步' }}
+            </view>
+            <button class="ink-btn ink-btn-yellow room-btn" hover-class="ink-btn-hover" open-type="share">
+              转发邀请
+            </button>
+          </view>
+        </block>
+
+        <!-- 纯本地模式，可升级为局域网或跨网云房 -->
+        <block v-else>
+          <text class="room-tip">
+            当前为纯本地单机计分。面对面同 Wi-Fi / 热点推荐「局域网开房」（免配置 ¥0 毫秒级同步）；需要跨 4G/5G 联机可开启「跨网云房」。
+          </text>
+          <view class="room-btns-col">
+            <view class="ink-btn room-btn-lan-full" hover-class="ink-btn-hover" @tap="onUpgradeToLan">
+              📶 开启局域网实时房（免配置 · ¥0）
+            </view>
+            <view class="room-btns">
+              <view class="ink-btn ink-btn-primary room-btn" hover-class="ink-btn-hover" @tap="onUpgradeToCloud">
+                ☁️ 开启跨网云房
+              </view>
+              <button class="ink-btn ink-btn-yellow room-btn" hover-class="ink-btn-hover" open-type="share">
+                微信转发快照
+              </button>
+            </view>
+          </view>
+        </block>
+      </view>
+    </view>
+
+    <!-- 弹窗 6：玩家管理 / 加人 / 改步长 -->
+    <view v-if="showManage" class="modal-mask" @tap="showManage = false">
+      <view class="ink-box sheet-card" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">⚙️ 对局管理</text>
+          <view class="close-x" @tap="showManage = false">✕</view>
+        </view>
+
+        <view class="tf-section">
+          <text class="tf-label">中途新增玩家（不限人数，支持获取微信昵称）</text>
+          <view class="rename-row">
+            <input
+              v-model="newPlayerName"
+              class="rename-input"
+              type="nickname"
+              placeholder="输入新玩家昵称"
+              :maxlength="12"
+              @blur="(e: any) => { if (e?.detail?.value) newPlayerName = e.detail.value; }"
+              @change="(e: any) => { if (e?.detail?.value) newPlayerName = e.detail.value; }"
+            />
+            <view class="ink-btn ink-btn-primary rename-btn" hover-class="ink-btn-hover" @tap="onAddPlayer">
+              添加
+            </view>
+          </view>
+        </view>
+
+        <view class="tf-section">
+          <text class="tf-label">快捷步长预设</text>
+          <view class="tf-quick-row">
+            <view
+              v-for="preset in STEP_PRESETS"
+              :key="preset.label"
+              class="tf-num-chip"
+              :class="{ 'tf-num-on': quickSteps.join('/') === preset.label }"
+              @tap="onChangeQuickSteps(preset.values)"
+            >
+              {{ preset.label }}
+            </view>
+          </view>
+        </view>
+
+        <view class="tf-section">
+          <text class="tf-label">当前玩家（共 {{ standings.length }} 人，最少保留 1 人）</text>
+          <view class="manage-players">
+            <view v-for="s in standings" :key="s.player.id" class="mp-row">
+              <view class="mp-left">
+                <image
+                  v-if="s.player.avatarUrl"
+                  class="rank-avatar"
+                  :src="s.player.avatarUrl"
+                  mode="aspectFill"
+                />
+                <view v-else class="color-dot" :style="{ backgroundColor: s.player.color }"></view>
+                <text class="mp-name">{{ s.player.name }}</text>
+              </view>
+              <view
+                v-if="standings.length > 1"
+                class="mp-del"
+                @tap="onRemovePlayer(s.player.id)"
+              >
+                移出
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 弹窗 7：微信头像昵称认领 / 一键加入本局 -->
+    <view v-if="showWechatClaim" class="modal-mask" @tap="showWechatClaim = false">
+      <view class="ink-box sheet-card" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">🙋 绑定我的微信头像和昵称</text>
+          <view class="close-x" @tap="showWechatClaim = false">✕</view>
+        </view>
+        <text class="room-tip">
+          点击头像和昵称框即可一键获取你的微信信息，认领已有席位或作为新玩家加入本局，同步展示给全桌好友。
+        </text>
+
+        <view class="claim-profile-row">
+          <button
+            class="claim-avatar-btn"
+            open-type="chooseAvatar"
+            @chooseavatar="onChooseClaimAvatar"
+          >
+            <image
+              v-if="claimAvatar"
+              class="claim-avatar-img"
+              :src="claimAvatar"
+              mode="aspectFill"
+            />
+            <view v-else class="claim-avatar-empty">点选头像</view>
+          </button>
+          <input
+            v-model="claimNickname"
+            class="claim-nick-input"
+            type="nickname"
+            placeholder="点此自动填入微信昵称"
+            :maxlength="12"
+            @blur="onClaimNicknameBlur"
+            @change="onClaimNicknameBlur"
+          />
+        </view>
+
+        <view class="tf-section">
+          <text class="tf-label">选择你要认领的玩家位置（不选则新增为新玩家）</text>
+          <view class="tf-chips">
+            <view
+              class="tf-chip"
+              :class="{ 'tf-chip-win': claimTargetId === '' }"
+              @tap="claimTargetId = ''"
+            >
+              + 作为新玩家加入
+            </view>
+            <view
+              v-for="s in standings"
+              :key="`claim_${s.player.id}`"
+              class="tf-chip"
+              :class="{ 'tf-chip-win': claimTargetId === s.player.id }"
+              @tap="claimTargetId = s.player.id"
+            >
+              认领：{{ s.player.name }}
+            </view>
+          </view>
+        </view>
+
+        <view class="ink-btn ink-btn-primary tf-submit" hover-class="ink-btn-hover" @tap="onSubmitWechatClaim">
+          确认同步到计分板
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { onHide, onLoad, onShareAppMessage, onShow, onUnload } from '@dcloudio/uni-app';
+import { useAppStore } from '@/shared/stores/app';
+import { triggerVibrate } from '@/shared/utils/audio';
+import { processWechatAvatar } from '@/shared/utils/wechatProfile';
+import {
+  encodeSessionSnapshot,
+  formatScoreNumber,
+  formatSignedScore
+} from '../../engine';
+import { useScoreboardStore } from '../../store';
+
+const STEP_PRESETS = [
+  { label: '1/5/10', values: [1, 5, 10] },
+  { label: '1/2/5', values: [1, 2, 5] },
+  { label: '10/50/100', values: [10, 50, 100] }
+];
+
+const appStore = useAppStore();
+const store = useScoreboardStore();
+
+const activePlayerId = ref('');
+const customDeltaInput = ref('');
+const renameInput = ref('');
+
+const showTransfer = ref(false);
+const transferTo = ref('');
+const transferFroms = ref<string[]>([]);
+const transferAmount = ref('');
+const transferNote = ref('');
+
+const showHistory = ref(false);
+const showSettle = ref(false);
+const showRoomModal = ref(false);
+const showManage = ref(false);
+const newPlayerName = ref('');
+const showWechatClaim = ref(false);
+const claimNickname = ref('');
+const claimAvatar = ref('');
+const claimTargetId = ref('');
+
+const session = computed(() => store.activeSession);
+const board = computed(() => store.activeBoard);
+const standings = computed(() => board.value?.standings || []);
+const sortedStandings = computed(() =>
+  standings.value.slice().sort((a, b) => b.score - a.score)
+);
+const quickSteps = computed(() => session.value?.quickSteps || [1, 5, 10]);
+const firstStep = computed(() => quickSteps.value[0] || 1);
+
+const activePlayer = computed(() => {
+  if (!activePlayerId.value || !session.value) return null;
+  return session.value.players.find((p) => p.id === activePlayerId.value) || null;
+});
+
+const hasBoundSeat = computed(() => {
+  if (!session.value) return false;
+  return session.value.players.some((p) => p.active && p.clientId === appStore.clientId);
+});
+
+const syncBadgeText = computed(() => {
+  const cur = session.value;
+  const code = cur?.roomCode;
+  if (!cur || cur.syncMode === 'local' || !code) return '纯本地 · 点此开联机';
+
+  if (cur.syncMode === 'lan') {
+    if (store.syncState === 'lan-live') {
+      return `局域网在线(${store.lanPeerCount}台) · ${code}`;
+    }
+    if (store.syncState === 'lan-searching') {
+      return `局域网等待同桌 · ${code}`;
+    }
+    return `局域网离线 · ${code}`;
+  }
+
+  switch (store.syncState) {
+    case 'live':
+      return `实时在线 · ${code}`;
+    case 'polling':
+      return `省额度同步 · ${code}`;
+    case 'connecting':
+      return `连接中 · ${code}`;
+    case 'offline':
+      return `离线本地存 · ${code}`;
+    default:
+      return `云房间 · ${code}`;
+  }
+});
+
+const transferQuickValues = computed(() => {
+  const base = quickSteps.value;
+  const maxStep = base[base.length - 1] || 10;
+  const set = new Set<number>([...base, maxStep * 2, maxStep * 5]);
+  return Array.from(set).slice(0, 5);
+});
+
+const transferPreviewText = computed(() => {
+  if (!transferTo.value || transferFroms.value.length === 0) return '';
+  const amt = Number(transferAmount.value);
+  if (!Number.isFinite(amt) || amt <= 0) return '';
+  const toName = standings.value.find((s) => s.player.id === transferTo.value)?.player.name || '';
+  const fromNames = transferFroms.value
+    .map((id) => standings.value.find((s) => s.player.id === id)?.player.name || '')
+    .filter(Boolean)
+    .join('、');
+  const total = Math.round(amt * transferFroms.value.length * 100) / 100;
+  return `${fromNames} 各扣 ${formatScoreNumber(amt)} → ${toName} 得 +${formatScoreNumber(total)}`;
+});
+
+onLoad(async (options) => {
+  if (options?.roomCode) {
+    const code = decodeURIComponent(String(options.roomCode));
+    const hint =
+      options.syncMode === 'lan' || options.syncMode === 'cloud'
+        ? options.syncMode
+        : undefined;
+    const fallbackSnap = options.snapshot ? String(options.snapshot) : undefined;
+    uni.showLoading({ title: `加入房间 ${code}…` });
+    const res = await store.joinRoomAuto(code, hint, fallbackSnap);
+    uni.hideLoading();
+    if (!res.ok) {
+      uni.showToast({ title: res.message || '房间不存在', icon: 'none' });
+      return;
+    }
+    if (res.usedFallback && res.message) {
+      uni.showToast({ title: res.message, icon: 'none', duration: 2400 });
+    }
+    // 好友通过分享卡片进房后，若还没认领席位，自动弹出一次微信名片认领弹窗
+    if (!hasBoundSeat.value) {
+      openWechatClaimModal();
+    }
+    return;
+  }
+
+  if (options?.snapshot) {
+    const imported = store.importSharedSnapshot(String(options.snapshot));
+    if (imported) {
+      uni.showToast({ title: '已导入好友分享的账本', icon: 'none' });
+      return;
+    }
+  }
+
+  if (options?.id) {
+    store.selectSession(decodeURIComponent(String(options.id)));
+  }
+
+  if (!store.activeSession) {
+    store.startNewSession({ title: '朋友聚会计分', playerCount: 4 });
+  }
+  store.connectLiveSync();
+});
+
+onShow(() => {
+  if (store.activeSession) {
+    store.connectLiveSync();
+  }
+});
+
+onHide(() => {
+  store.disconnectLiveSync();
+});
+
+onUnload(() => {
+  store.disconnectLiveSync();
+});
+
+function onQuickDelta(playerId: string, amount: number) {
+  store.addDelta(playerId, amount, appStore.nickname);
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
+function openPlayerModal(playerId: string) {
+  const target = session.value?.players.find((p) => p.id === playerId);
+  if (!target) return;
+  activePlayerId.value = playerId;
+  customDeltaInput.value = '';
+  renameInput.value = target.name;
+}
+
+function onPlayerQuickStep(delta: number) {
+  if (!activePlayerId.value) return;
+  store.addDelta(activePlayerId.value, delta, appStore.nickname);
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
+function onSubmitCustomDelta() {
+  if (!activePlayerId.value) return;
+  const val = Number(customDeltaInput.value);
+  if (!Number.isFinite(val) || val <= 0) {
+    uni.showToast({ title: '请输入大于 0 的数字', icon: 'none' });
+    return;
+  }
+  store.addDelta(activePlayerId.value, val, appStore.nickname);
+  triggerVibrate('correct', appStore.vibrateEnabled);
+  customDeltaInput.value = '';
+  activePlayerId.value = '';
+}
+
+function onRenameBlur(e: { detail?: { value?: string } }) {
+  const val = (e?.detail?.value || '').trim();
+  if (val) {
+    renameInput.value = val;
+  }
+}
+
+async function onChooseActivePlayerAvatar(e: { detail?: { avatarUrl?: string } }) {
+  if (!activePlayerId.value) return;
+  const raw = e?.detail?.avatarUrl;
+  if (!raw) return;
+  const saved = await processWechatAvatar(raw);
+  if (!saved) return;
+  store.updatePlayerProfile(activePlayerId.value, { avatarUrl: saved });
+  if (activePlayer.value?.clientId === appStore.clientId) {
+    appStore.setAvatarUrl(saved);
+  }
+  uni.showToast({ title: '已更新微信头像', icon: 'success' });
+}
+
+function onConfirmRename() {
+  if (!activePlayerId.value) return;
+  if (!renameInput.value.trim()) {
+    uni.showToast({ title: '昵称不能为空', icon: 'none' });
+    return;
+  }
+  store.renamePlayer(activePlayerId.value, renameInput.value);
+  uni.showToast({ title: '已保存昵称', icon: 'success' });
+}
+
+function openWechatClaimModal() {
+  claimNickname.value = appStore.nickname === '我' ? '' : appStore.nickname;
+  claimAvatar.value = appStore.avatarUrl || '';
+  const mine = session.value?.players.find((p) => p.active && p.clientId === appStore.clientId);
+  if (mine) {
+    claimTargetId.value = mine.id;
+  } else {
+    const defaultUnclaimed = session.value?.players.find(
+      (p) => p.active && !p.clientId && /^玩家\d+$/.test(p.name)
+    );
+    claimTargetId.value = defaultUnclaimed ? defaultUnclaimed.id : '';
+  }
+  showWechatClaim.value = true;
+}
+
+async function onChooseClaimAvatar(e: { detail?: { avatarUrl?: string } }) {
+  const raw = e?.detail?.avatarUrl;
+  if (!raw) return;
+  const saved = await processWechatAvatar(raw);
+  if (saved) {
+    claimAvatar.value = saved;
+    appStore.setAvatarUrl(saved);
+  }
+}
+
+function onClaimNicknameBlur(e: { detail?: { value?: string } }) {
+  const val = (e?.detail?.value || '').trim();
+  if (val) {
+    claimNickname.value = val;
+  }
+}
+
+function onSubmitWechatClaim() {
+  const cleanName = claimNickname.value.trim();
+  if (!cleanName) {
+    uni.showToast({ title: '请先填入或获取微信昵称', icon: 'none' });
+    return;
+  }
+  appStore.setProfile({ nickname: cleanName, avatarUrl: claimAvatar.value });
+  const res = store.claimOrJoinWithWechatProfile({
+    nickname: cleanName,
+    avatarUrl: claimAvatar.value,
+    targetPlayerId: claimTargetId.value || undefined
+  });
+  showWechatClaim.value = false;
+  triggerVibrate('correct', appStore.vibrateEnabled);
+  uni.showToast({
+    title: res.action === 'claimed' ? '已同步微信名片到席位' : '已作为新玩家加入本局',
+    icon: 'success'
+  });
+}
+
+function openTransferModal() {
+  transferTo.value = standings.value[0]?.player.id || '';
+  transferFroms.value = standings.value[1] ? [standings.value[1].player.id] : [];
+  transferAmount.value = String(quickSteps.value[0] || 1);
+  transferNote.value = '';
+  showTransfer.value = true;
+}
+
+function onPickTransferTo(id: string) {
+  transferTo.value = id;
+  transferFroms.value = transferFroms.value.filter((fid) => fid !== id);
+}
+
+function onToggleTransferFrom(id: string) {
+  if (id === transferTo.value) return;
+  if (transferFroms.value.includes(id)) {
+    transferFroms.value = transferFroms.value.filter((fid) => fid !== id);
+  } else {
+    transferFroms.value = [...transferFroms.value, id];
+  }
+}
+
+function onSelectAllOthers() {
+  if (!transferTo.value) return;
+  transferFroms.value = standings.value
+    .map((s) => s.player.id)
+    .filter((id) => id !== transferTo.value);
+}
+
+function onSubmitTransfer() {
+  const amt = Number(transferAmount.value);
+  if (!transferTo.value || transferFroms.value.length === 0) {
+    uni.showToast({ title: '请选择得分人和付分人', icon: 'none' });
+    return;
+  }
+  if (!Number.isFinite(amt) || amt <= 0) {
+    uni.showToast({ title: '请输入大于 0 的分值', icon: 'none' });
+    return;
+  }
+  store.addTransfer(transferFroms.value, transferTo.value, amt, appStore.nickname, transferNote.value);
+  triggerVibrate('correct', appStore.vibrateEnabled);
+  showTransfer.value = false;
+}
+
+function onUndoLast() {
+  const target = board.value?.lastUndoableEventId;
+  if (!target) {
+    uni.showToast({ title: '没有可撤销的记录', icon: 'none' });
+    return;
+  }
+  store.undoEvent(target, appStore.nickname);
+  triggerVibrate('tap', appStore.vibrateEnabled);
+  uni.showToast({ title: '已撤销上一笔', icon: 'none' });
+}
+
+function onUndoSpecific(eventId: string) {
+  store.undoEvent(eventId, appStore.nickname);
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
+function onConfirmReset() {
+  uni.showModal({
+    title: '清零重开一轮',
+    content: '所有玩家将回到初始分，历史流水依然保留且支持撤销，确认清零吗？',
+    confirmColor: '#BE123C',
+    success(res) {
+      if (res.confirm) {
+        store.resetRound(appStore.nickname);
+        showSettle.value = false;
+        triggerVibrate('finish', appStore.vibrateEnabled);
+      }
+    }
+  });
+}
+
+function openRoomModal() {
+  showRoomModal.value = true;
+}
+
+async function onUpgradeToLan() {
+  uni.showLoading({ title: '开启局域网房…' });
+  const res = await store.enableLanRoom();
+  uni.hideLoading();
+  if (!res.ok) {
+    uni.showModal({
+      title: '开启局域网房失败',
+      content: res.message || '请在微信小程序真机中使用局域网联机',
+      showCancel: false
+    });
+    return;
+  }
+  uni.showToast({ title: `局域网房间 ${res.roomCode} 已开启`, icon: 'success' });
+}
+
+async function onUpgradeToCloud() {
+  uni.showLoading({ title: '开启跨网云房…' });
+  const res = await store.enableCloudRoom();
+  uni.hideLoading();
+  if (!res.ok) {
+    uni.showModal({
+      title: '开启失败',
+      content: res.message || '请先在工具箱首页右上角配置免费的支付宝云或 MemFire 参数',
+      showCancel: false
+    });
+    return;
+  }
+  uni.showToast({ title: `跨网房间 ${res.roomCode} 已开启`, icon: 'success' });
+}
+
+async function onManualSync() {
+  const ok = await store.manualSyncNow();
+  triggerVibrate('tap', appStore.vibrateEnabled);
+  uni.showToast({
+    title: ok ? '已同步最新分数' : store.syncError || '同步失败',
+    icon: ok ? 'success' : 'none'
+  });
+}
+
+function onCopyRoomCode() {
+  const code = session.value?.roomCode;
+  if (!code) return;
+  uni.setClipboardData({
+    data: code,
+    success() {
+      uni.showToast({ title: `已复制 ${code}`, icon: 'success' });
+    }
+  });
+}
+
+function openManageModal() {
+  newPlayerName.value = '';
+  showManage.value = true;
+}
+
+function onAddPlayer() {
+  store.addPlayer(newPlayerName.value || `玩家${standings.value.length + 1}`);
+  newPlayerName.value = '';
+  uni.showToast({ title: '已添加玩家', icon: 'success' });
+}
+
+function onRemovePlayer(playerId: string) {
+  if (!store.removePlayer(playerId)) {
+    uni.showToast({ title: '至少需要保留 1 位玩家', icon: 'none' });
+  }
+}
+
+function onChangeQuickSteps(values: number[]) {
+  store.updateSessionSettings({ quickSteps: values });
+  triggerVibrate('tap', appStore.vibrateEnabled);
+}
+
+function onOpenVersus() {
+  uni.navigateTo({
+    url: '/packages/scoreboard/pages/versus/index'
+  });
+}
+
+function formatClock(ts: number): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+function onBack() {
+  uni.navigateBack({
+    fail() {
+      uni.redirectTo({ url: '/packages/scoreboard/pages/lobby/index' });
+    }
+  });
+}
+
+onShareAppMessage(() => {
+  const cur = session.value;
+  if (cur && cur.syncMode !== 'local' && cur.roomCode) {
+    const modeLabel = cur.syncMode === 'lan' ? '局域网' : '实时';
+    const snapQuery =
+      cur.syncMode === 'lan' ? `&snapshot=${encodeSessionSnapshot(cur)}` : '';
+    return {
+      title: `快来加入「${cur.title}」${modeLabel}计分房（房间号 ${cur.roomCode}）`,
+      path: `/packages/scoreboard/pages/board/index?roomCode=${encodeURIComponent(
+        cur.roomCode
+      )}&syncMode=${cur.syncMode}${snapQuery}`
+    };
+  }
+  if (cur) {
+    const snap = encodeSessionSnapshot(cur);
+    return {
+      title: `「${cur.title}」当前计分战绩，点开查看或接手记分`,
+      path: `/packages/scoreboard/pages/board/index?snapshot=${snap}`
+    };
+  }
+  return {
+    title: '全能聚会计分板 — 朋友线下开局神器',
+    path: '/packages/scoreboard/pages/lobby/index'
+  };
+});
+</script>
+
+<style scoped>
+.board-page {
+  min-height: 100vh;
+  padding: calc(env(safe-area-inset-top) + 42px) 14px calc(env(safe-area-inset-bottom) + 92px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.top-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 2px solid #1A1A2E;
+  background-color: #FFFFFF;
+  box-shadow: 0 2px 0 #1A1A2E;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.title-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.board-title {
+  font-size: 17px;
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sync-badge {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid #1A1A2E;
+}
+
+.st-live,
+.st-lan-live {
+  background-color: #12B872;
+}
+
+.st-lan-searching {
+  background-color: #14B8A6;
+}
+
+.st-polling,
+.st-connecting {
+  background-color: #FFD233;
+}
+
+.st-offline {
+  background-color: #FF4D4F;
+}
+
+.st-local {
+  background-color: #94A3B8;
+}
+
+.sync-txt {
+  font-size: 11px;
+  font-weight: 700;
+  color: #5C5E74;
+}
+
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sync-now-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 2px solid #1A1A2E;
+  background-color: #FFFFFF;
+  box-shadow: 0 2px 0 #1A1A2E;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.profile-pill-btn {
+  height: 34px;
+  padding: 0 9px 0 5px;
+  border-radius: 999px;
+  border: 2px solid #1A1A2E;
+  background-color: #FFFFFF;
+  box-shadow: 0 2px 0 #1A1A2E;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mini-top-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid #1A1A2E;
+}
+
+.mini-top-ico {
+  font-size: 14px;
+}
+
+.mini-top-txt {
+  font-size: 11px;
+  font-weight: 900;
+  color: #1A1A2E;
+}
+
+.duel-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #1A1A2E;
+  flex-shrink: 0;
+}
+
+.p-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid #1A1A2E;
+  flex-shrink: 0;
+}
+
+.rank-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid #1A1A2E;
+  flex-shrink: 0;
+}
+
+.vs-btn {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 2px solid #1A1A2E;
+  background-color: #FFD233;
+  box-shadow: 0 2px 0 #1A1A2E;
+  font-size: 11.5px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+/* ============ 2 人大屏对决 ============ */
+.duel-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.duel-card {
+  border: 2.5px solid #1A1A2E;
+  border-radius: 22px;
+  box-shadow: 0 4px 0 #1A1A2E;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.duel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.duel-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.crown {
+  font-size: 18px;
+}
+
+.duel-name {
+  font-size: 19px;
+  font-weight: 900;
+}
+
+.duel-edit {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: rgba(26, 26, 46, 0.72);
+  background-color: rgba(255, 255, 255, 0.65);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.duel-score-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.big-step-btn {
+  width: 66px;
+  height: 66px;
+  border-radius: 18px;
+  border: 2.5px solid #1A1A2E;
+  box-shadow: 0 3px 0 #1A1A2E;
+  background-color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.big-step-plus {
+  background-color: #1A1A2E;
+  color: #FFD233;
+}
+
+.duel-score {
+  font-size: 62px;
+  font-weight: 900;
+  line-height: 1;
+  color: #1A1A2E;
+}
+
+.duel-steps {
+  display: flex;
+  gap: 6px;
+}
+
+.step-pill {
+  flex: 1;
+  height: 34px;
+  border-radius: 10px;
+  border: 2px solid #1A1A2E;
+  background-color: rgba(255, 255, 255, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 900;
+}
+
+.step-pill-plus {
+  background-color: #1A1A2E;
+  color: #FFFFFF;
+}
+
+/* ============ 多人网格 ============ */
+.multi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 11px;
+}
+
+.player-card {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.p-bar {
+  height: 10px;
+  border-bottom: 2px solid #1A1A2E;
+}
+
+.p-body {
+  padding: 10px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.p-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.p-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.crown-sm {
+  font-size: 13px;
+}
+
+.p-name {
+  font-size: 14px;
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.p-delta {
+  font-size: 11px;
+  font-weight: 800;
+  color: #5C5E74;
+  flex-shrink: 0;
+}
+
+.pos {
+  color: #059669;
+}
+
+.neg {
+  color: #DC2626;
+}
+
+.p-score {
+  font-size: 36px;
+  font-weight: 900;
+  line-height: 1.05;
+  text-align: center;
+  margin: 4px 0;
+}
+
+.p-quick {
+  display: flex;
+  border-top: 2px solid #1A1A2E;
+}
+
+.pq-btn {
+  flex: 1;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 900;
+  background-color: #FFFBF0;
+}
+
+.pq-plus-only {
+  background-color: #FFD233;
+  font-size: 16px;
+}
+
+.add-player-card {
+  border: 2px dashed #1A1A2E;
+  border-radius: 18px;
+  background-color: rgba(255, 255, 255, 0.72);
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 128px;
+}
+
+.add-card-btn {
+  width: 100%;
+  height: 38px;
+  padding: 0 8px;
+  margin: 0;
+  border-radius: 11px;
+  border: 2px solid #1A1A2E;
+  background-color: #FFFBF0;
+  box-shadow: 0 2px 0 #1A1A2E;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #1A1A2E;
+  line-height: 1;
+}
+
+.add-card-btn::after {
+  border: none;
+}
+
+.add-card-invite {
+  background-color: #5EEAD4;
+}
+
+.sheet-avatar-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  margin: 0;
+  border-radius: 50%;
+  border: 2px solid #1A1A2E;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.sheet-avatar-btn::after {
+  border: none;
+}
+
+.sheet-avatar-img {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+
+.sheet-avatar-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+
+.delta-act-wide {
+  width: 96px;
+  height: 40px;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.claim-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.claim-avatar-btn {
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  margin: 0;
+  border-radius: 50%;
+  border: 2px solid #1A1A2E;
+  background-color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  line-height: 1.1;
+}
+
+.claim-avatar-btn::after {
+  border: none;
+}
+
+.claim-avatar-img {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+}
+
+.claim-avatar-empty {
+  font-size: 10px;
+  font-weight: 900;
+  color: #5C5E74;
+  text-align: center;
+  padding: 0 4px;
+}
+
+.claim-nick-input {
+  flex: 1;
+  height: 42px;
+  padding: 0 12px;
+  border: 2px solid #1A1A2E;
+  border-radius: 12px;
+  background-color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px;
+}
+
+.sum-txt {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5C5E74;
+}
+
+.sum-tip {
+  font-size: 12px;
+  font-weight: 800;
+  color: #1A1A2E;
+}
+
+/* ============ 底部操作坞 ============ */
+.dock-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px);
+  background-color: #FFFBF0;
+  border-top: 2px solid #1A1A2E;
+  display: flex;
+  gap: 8px;
+}
+
+.dock-btn {
+  flex: 1;
+  height: 44px;
+  border: 2px solid #1A1A2E;
+  border-radius: 12px;
+  box-shadow: 0 3px 0 #1A1A2E;
+  background-color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 900;
+}
+
+.dock-transfer {
+  flex: 1.55;
+  background-color: #FFD233;
+}
+
+.dock-settle {
+  background-color: #1A1A2E;
+  color: #FFFFFF;
+}
+
+.dock-disabled {
+  opacity: 0.42;
+}
+
+/* ============ 弹窗公共 ============ */
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  background-color: rgba(26, 26, 46, 0.62);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+.sheet-card {
+  width: 100%;
+  max-width: 440px;
+  background-color: #FFFBF0;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 82vh;
+}
+
+.sheet-tall {
+  height: 74vh;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sheet-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid #1A1A2E;
+  flex-shrink: 0;
+}
+
+.sheet-title {
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.sheet-cur {
+  font-size: 12px;
+  font-weight: 800;
+  color: #5C5E74;
+}
+
+.close-x {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #1A1A2E;
+  background-color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.step-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.step-item {
+  height: 40px;
+  font-size: 15px;
+}
+
+.step-neg {
+  background-color: #FFE4E6;
+  color: #BE123C;
+}
+
+.step-pos {
+  background-color: #D1FAE5;
+  color: #065F46;
+}
+
+.custom-delta-row,
+.rename-row {
+  display: flex;
+  gap: 8px;
+}
+
+.delta-input,
+.rename-input,
+.note-input {
+  flex: 1;
+  height: 40px;
+  padding: 0 10px;
+  border: 2px solid #1A1A2E;
+  border-radius: 10px;
+  background-color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.note-input {
+  height: 36px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.delta-act,
+.rename-btn {
+  width: 68px;
+  height: 40px;
+  font-size: 13px;
+}
+
+/* ============ 划账弹窗 ============ */
+.tf-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tf-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tf-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #5C5E74;
+}
+
+.tf-all {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #1A1A2E;
+  background-color: #FFD233;
+  border: 1.5px solid #1A1A2E;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.tf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.tf-chip {
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 2px solid #1A1A2E;
+  background-color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.tf-chip-win {
+  background-color: #12B872;
+  color: #FFFFFF;
+}
+
+.tf-chip-pay {
+  background-color: #FF8787;
+  color: #1A1A2E;
+}
+
+.tf-chip-disabled {
+  opacity: 0.35;
+}
+
+.tf-quick-row {
+  display: flex;
+  gap: 6px;
+}
+
+.tf-num-chip {
+  flex: 1;
+  height: 34px;
+  border: 1.5px solid #1A1A2E;
+  border-radius: 9px;
+  background-color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 900;
+}
+
+.tf-num-on {
+  background-color: #FFD233;
+}
+
+.tf-preview {
+  background-color: #1A1A2E;
+  color: #FFD233;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.tf-submit {
+  height: 44px;
+  font-size: 15px;
+}
+
+/* ============ 流水与结账 ============ */
+.hist-scroll {
+  flex: 1;
+  height: 0;
+}
+
+.empty-tip {
+  text-align: center;
+  padding: 24px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #5C5E74;
+}
+
+.log-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 8px;
+  background-color: #FFFFFF;
+  border: 2px solid #1A1A2E;
+  border-radius: 12px;
+}
+
+.log-undone {
+  opacity: 0.48;
+  text-decoration: line-through;
+}
+
+.log-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.log-text {
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.log-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: #5C5E74;
+}
+
+.log-undo {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1.5px solid #1A1A2E;
+  background-color: #FFE4E6;
+  color: #BE123C;
+  font-size: 11.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.settle-block {
+  margin-bottom: 14px;
+}
+
+.settle-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.settle-h {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 900;
+  margin-bottom: 8px;
+}
+
+.settle-head-row .settle-h {
+  margin-bottom: 0;
+}
+
+.warn-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #9A3412;
+  background-color: #FFEDD5;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  margin-bottom: 6px;
+  background-color: #FFFFFF;
+  border: 2px solid #1A1A2E;
+  border-radius: 12px;
+}
+
+.rank-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rank-num {
+  font-size: 12px;
+  font-weight: 900;
+  color: #5C5E74;
+}
+
+.rank-name {
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.rank-right {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.rank-score {
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.rank-net {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.transfer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background-color: #FEF3C7;
+  border: 2px solid #1A1A2E;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 900;
+}
+
+.tr-arrow {
+  font-size: 11.5px;
+  color: #5C5E74;
+}
+
+.tr-amt {
+  background-color: #1A1A2E;
+  color: #FFD233;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.settle-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.share-btn {
+  flex: 1.4;
+  height: 42px;
+  font-size: 13.5px;
+}
+
+.reset-btn {
+  flex: 1;
+  height: 42px;
+  font-size: 13px;
+}
+
+/* ============ 房间弹窗 ============ */
+.room-code-box {
+  background-color: #1A1A2E;
+  color: #FFFBF0;
+  border-radius: 14px;
+  padding: 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rc-label {
+  font-size: 11.5px;
+  color: rgba(255, 251, 240, 0.75);
+}
+
+.rc-val {
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 5px;
+  color: #FFD233;
+}
+
+.rc-state {
+  font-size: 11.5px;
+  color: #5EEAD4;
+  font-weight: 700;
+}
+
+.room-tip {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #5C5E74;
+  font-weight: 600;
+}
+
+.room-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.room-btns-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.room-btn {
+  flex: 1;
+  height: 42px;
+  font-size: 13px;
+}
+
+.room-btn-lan {
+  flex: 1;
+  height: 42px;
+  font-size: 13px;
+  background-color: #5EEAD4;
+  color: #1A1A2E;
+}
+
+.room-btn-lan-full {
+  width: 100%;
+  height: 44px;
+  font-size: 13.5px;
+  background-color: #5EEAD4;
+  color: #1A1A2E;
+}
+
+.switch-mode-link {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #0F766E;
+  padding: 4px 0;
+}
+
+.manage-players {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.mp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #1A1A2E;
+  border-radius: 10px;
+}
+
+.mp-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mp-name {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.mp-del {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #BE123C;
+  background-color: #FFE4E6;
+  padding: 3px 9px;
+  border-radius: 8px;
+  border: 1px solid #1A1A2E;
+}
+</style>

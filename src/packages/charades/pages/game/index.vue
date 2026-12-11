@@ -1,0 +1,772 @@
+<template>
+  <view
+    class="game-root landscape-viewport"
+    :class="[`phase-${phase}`, feedbackType ? `feedback-${feedbackType}` : '']"
+  >
+    <!-- 阶段 1：横屏举头顶准备态 -->
+    <view v-if="phase === 'ready'" class="ready-stage" @tap="onStartCountdown">
+      <view class="ready-top">
+        <view class="ghost-btn" @tap.stop="onExitGame">← 返回</view>
+        <view class="deck-pill">{{ deckTitle }} · {{ durationLabel }}</view>
+      </view>
+
+      <view class="ready-center">
+        <text class="ready-title">请将手机横屏举至额头</text>
+        <text class="ready-sub">
+          🤐 全程禁言纯肢体表演 ·
+          {{
+            controlMode === 'tilt'
+              ? '前倾低头答对，后仰抬头跳过（也可直接点屏）'
+              : '当前为纯触屏模式：左侧跳过，右侧答对'
+          }}
+        </text>
+        <view v-if="controlMode === 'tilt'" class="upright-pill" :class="{ 'upright-ok': isUpright }">
+          {{ isUpright ? '✓ 姿态已竖直，点击屏幕开玩' : '请将手机竖直正对队友' }}
+        </view>
+        <view class="start-cta">点击屏幕开始 3 秒倒计时</view>
+      </view>
+    </view>
+
+    <!-- 阶段 2：3-2-1 倒计时态 -->
+    <view v-else-if="phase === 'countdown'" class="countdown-stage">
+      <text class="countdown-tip">准备好，马上出题！</text>
+      <text class="countdown-num tabular-nums">{{ countdownValue }}</text>
+      <text class="countdown-deck">{{ deckTitle }}</text>
+    </view>
+
+    <!-- 阶段 3：游戏中 & 反馈遮罩 -->
+    <view v-else class="play-stage">
+      <view v-if="!feedbackType && phase === 'playing'" class="touch-layer">
+        <view class="touch-half touch-left" @tap="onTouchSkip"></view>
+        <view class="touch-half touch-right" @tap="onTouchCorrect"></view>
+      </view>
+
+      <view class="hud-top">
+        <view class="hud-left">
+          <view class="pause-chip" @tap.stop="onPause">❚❚ 暂停</view>
+          <view class="score-chip">{{ deckTitle }} · 答对 {{ correctCount }}</view>
+        </view>
+        <view class="timer-pill tabular-nums" :class="{ 'timer-urgent': timeLeft <= 10 }">
+          {{ timeDisplay }}
+        </view>
+        <view class="hud-spacer"></view>
+      </view>
+
+      <view class="word-stage">
+        <block v-if="feedbackType === 'correct'">
+          <text class="feedback-big">答对！</text>
+          <text class="feedback-sub">{{ waitingReturn ? '请将手机回正出下一题' : '+1 分' }}</text>
+        </block>
+        <block v-else-if="feedbackType === 'skip'">
+          <text class="feedback-big">跳过</text>
+          <text class="feedback-sub">{{ waitingReturn ? '请将手机回正出下一题' : '马上切下一题' }}</text>
+        </block>
+        <block v-else>
+          <text
+            class="word-main"
+            :style="{ fontSize: `min(${wordFontSizeVh}vh, ${wordFontSizeVw}vw)` }"
+          >
+            {{ currentWord }}
+          </text>
+        </block>
+      </view>
+
+      <view class="hud-bottom">
+        <text class="bottom-hint">◀ 点左侧跳过</text>
+        <text class="bottom-status">
+          {{
+            controlMode === 'tilt'
+              ? waitingReturn
+                ? '请回正手机…'
+                : '前倾答对 · 后仰跳过'
+              : '纯触屏模式'
+          }}
+        </text>
+        <text class="bottom-hint">点右侧答对 ▶</text>
+      </view>
+
+      <!-- 暂停遮罩弹窗 -->
+      <view v-if="phase === 'paused'" class="pause-mask" @tap.stop>
+        <view class="pause-card">
+          <text class="pause-title">游戏已暂停</text>
+          <text class="pause-meta">剩余 {{ timeDisplay }} · 已答对 {{ correctCount }} 题</text>
+          <view class="pause-btns">
+            <view class="p-btn p-btn-green" @tap="onResume">继续游戏</view>
+            <view class="p-btn p-btn-yellow" @tap="onRestart">重开本局</view>
+            <view class="p-btn p-btn-light" @tap="onFinishEarly">结束结算</view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue';
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
+import { DEFAULT_SETTINGS, getSettings, type CharadesSettings } from '../../utils/storage';
+import {
+  createRoundSampler,
+  DEFAULT_COOLDOWN_ROUNDS,
+  formatDurationLabel,
+  formatTimerDisplay,
+  getDeckById,
+  getWordFontSizeVh,
+  type RoundSampler
+} from '../../utils/deck';
+import { createTiltDetector, STATES, type TiltDetector } from '../../utils/motion';
+import { useCharadesStore, type CharadesRecord } from '../../store';
+import { playSound, triggerVibrate } from '@/shared/utils/audio';
+import {
+  lockScreenOrientation,
+  setKeepScreenOnSafe,
+  startAccelerometerSafe,
+  stopAccelerometerSafe
+} from '@/shared/utils/platform';
+
+const FEEDBACK_MS = 750;
+const charadesStore = useCharadesStore();
+
+const deckId = ref('');
+const deckTitle = ref('');
+const duration = ref(90);
+const durationLabel = ref('1分30秒');
+const controlMode = ref<'tilt' | 'touch'>('tilt');
+const phase = ref<'ready' | 'countdown' | 'playing' | 'paused'>('ready');
+const countdownValue = ref(3);
+const timeLeft = ref(90);
+const timeDisplay = ref('01:30');
+const currentWord = ref('');
+const wordFontSizeVh = ref(22);
+const wordFontSizeVw = ref(16);
+const correctCount = ref(0);
+const feedbackType = ref<'' | 'correct' | 'skip'>('');
+const waitingReturn = ref(false);
+const isUpright = ref(true);
+
+let deckWords: string[] = [];
+let roundSampler: RoundSampler | null = null;
+let records: CharadesRecord[] = [];
+let settings: CharadesSettings = { ...DEFAULT_SETTINGS };
+let detector: TiltDetector | null = null;
+let countdownTimer: ReturnType<typeof setInterval> | null = null;
+let roundTimer: ReturnType<typeof setInterval> | null = null;
+let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
+let accelHandler: ((res: { x: number; y: number; z: number }) => void) | null = null;
+let accelRunning = false;
+let pendingNextAfterReturn = false;
+
+function clearAllTimers() {
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
+  if (roundTimer) {
+    clearInterval(roundTimer);
+    roundTimer = null;
+  }
+  if (feedbackTimer) {
+    clearTimeout(feedbackTimer);
+    feedbackTimer = null;
+  }
+}
+
+function startAccelerometer() {
+  if (settings.controlMode !== 'tilt' || accelRunning) return;
+
+  accelHandler = (res) => {
+    if (!detector) return;
+    const out = detector.feed(res.z, Date.now());
+
+    if (phase.value === 'ready') {
+      if (out.isUpright !== isUpright.value) {
+        isUpright.value = out.isUpright;
+      }
+      return;
+    }
+
+    if (phase.value !== 'playing') return;
+
+    if (pendingNextAfterReturn && out.state === STATES.READY) {
+      pendingNextAfterReturn = false;
+      advanceToNextWord();
+      return;
+    }
+
+    if (out.event === 'correct') {
+      handleAnswer(true, true);
+    } else if (out.event === 'skip') {
+      handleAnswer(false, true);
+    }
+  };
+
+  accelRunning = startAccelerometerSafe(accelHandler);
+}
+
+function stopAccelerometer() {
+  stopAccelerometerSafe(accelHandler);
+  accelRunning = false;
+}
+
+function drawAndShowWord() {
+  if (!roundSampler) {
+    roundSampler = createRoundSampler(deckId.value, {
+      words: deckWords,
+      cooldownRounds: DEFAULT_COOLDOWN_ROUNDS
+    });
+  }
+  const picked = roundSampler.drawNext();
+  const len = Math.max(2, (picked.word || '').length);
+  currentWord.value = picked.word;
+  wordFontSizeVh.value = getWordFontSizeVh(picked.word);
+  wordFontSizeVw.value = Math.min(20, Math.floor(78 / len));
+  feedbackType.value = '';
+  waitingReturn.value = false;
+}
+
+function advanceToNextWord() {
+  if (phase.value !== 'playing') return;
+  drawAndShowWord();
+}
+
+function startRoundTimer() {
+  if (roundTimer) clearInterval(roundTimer);
+  roundTimer = setInterval(() => {
+    if (phase.value !== 'playing') return;
+    const nextTime = timeLeft.value - 1;
+    if (nextTime <= 0) {
+      timeLeft.value = 0;
+      timeDisplay.value = '0s';
+      finishRound();
+      return;
+    }
+    timeLeft.value = nextTime;
+    timeDisplay.value = formatTimerDisplay(nextTime);
+    if (nextTime <= 10) {
+      playSound('tick', settings.soundEnabled);
+    }
+  }, 1000);
+}
+
+function beginRound() {
+  records = [];
+  pendingNextAfterReturn = false;
+  detector?.reset(false);
+  roundSampler = createRoundSampler(deckId.value, {
+    words: deckWords,
+    cooldownRounds: DEFAULT_COOLDOWN_ROUNDS
+  });
+  phase.value = 'playing';
+  timeLeft.value = settings.duration;
+  timeDisplay.value = formatTimerDisplay(settings.duration);
+  correctCount.value = 0;
+  feedbackType.value = '';
+  waitingReturn.value = false;
+  drawAndShowWord();
+  startRoundTimer();
+}
+
+function onStartCountdown() {
+  if (phase.value !== 'ready') return;
+  clearAllTimers();
+  phase.value = 'countdown';
+  countdownValue.value = 3;
+  playSound('countdown', settings.soundEnabled);
+  triggerVibrate('tap', settings.vibrateEnabled);
+
+  let left = 3;
+  countdownTimer = setInterval(() => {
+    left -= 1;
+    if (left > 0) {
+      countdownValue.value = left;
+      playSound('countdown', settings.soundEnabled);
+      triggerVibrate('tap', settings.vibrateEnabled);
+    } else {
+      if (countdownTimer) clearInterval(countdownTimer);
+      countdownTimer = null;
+      beginRound();
+    }
+  }, 900);
+}
+
+function handleAnswer(isCorrect: boolean, fromTilt: boolean) {
+  if (phase.value !== 'playing' || feedbackType.value) return;
+
+  if (currentWord.value) {
+    records.push({ word: currentWord.value, correct: isCorrect });
+  }
+
+  if (!fromTilt && detector) {
+    detector.lockForFeedback(Date.now());
+  }
+
+  playSound(isCorrect ? 'correct' : 'skip', settings.soundEnabled);
+  triggerVibrate(isCorrect ? 'correct' : 'skip', settings.vibrateEnabled);
+
+  if (isCorrect) {
+    correctCount.value += 1;
+  }
+  feedbackType.value = isCorrect ? 'correct' : 'skip';
+  waitingReturn.value = false;
+
+  if (feedbackTimer) clearTimeout(feedbackTimer);
+  feedbackTimer = setTimeout(() => {
+    feedbackTimer = null;
+    if (phase.value !== 'playing') return;
+
+    if (fromTilt && settings.controlMode === 'tilt' && detector) {
+      const nextState = detector.completeFeedback();
+      if (nextState === STATES.WAIT_RETURN) {
+        pendingNextAfterReturn = true;
+        waitingReturn.value = true;
+        return;
+      }
+    } else if (detector) {
+      detector.completeFeedback();
+    }
+    advanceToNextWord();
+  }, FEEDBACK_MS);
+}
+
+function onTouchSkip() {
+  handleAnswer(false, false);
+}
+
+function onTouchCorrect() {
+  handleAnswer(true, false);
+}
+
+function onPause() {
+  if (phase.value !== 'playing') return;
+  if (roundTimer) {
+    clearInterval(roundTimer);
+    roundTimer = null;
+  }
+  phase.value = 'paused';
+}
+
+function onResume() {
+  if (phase.value !== 'paused') return;
+  detector?.reset(false);
+  pendingNextAfterReturn = false;
+  phase.value = 'playing';
+  feedbackType.value = '';
+  waitingReturn.value = false;
+  startRoundTimer();
+}
+
+function onRestart() {
+  clearAllTimers();
+  phase.value = 'ready';
+  timeLeft.value = settings.duration;
+  timeDisplay.value = formatTimerDisplay(settings.duration);
+  correctCount.value = 0;
+  feedbackType.value = '';
+  waitingReturn.value = false;
+  onStartCountdown();
+}
+
+function onFinishEarly() {
+  finishRound();
+}
+
+function finishRound() {
+  clearAllTimers();
+  stopAccelerometer();
+  playSound('finish', settings.soundEnabled);
+  triggerVibrate('finish', settings.vibrateEnabled);
+
+  charadesStore.setLastRound({
+    deckId: deckId.value,
+    deckTitle: deckTitle.value,
+    duration: duration.value,
+    records: records.slice()
+  });
+
+  uni.redirectTo({
+    url: '/packages/charades/pages/result/index'
+  });
+}
+
+function onExitGame() {
+  uni.navigateBack();
+}
+
+onLoad((options) => {
+  const id = decodeURIComponent((options?.deckId as string) || 'life');
+  const deck = getDeckById(id);
+  if (!deck || deck.words.length === 0) {
+    uni.showToast({ title: '词库不存在或为空', icon: 'none' });
+    setTimeout(() => uni.navigateBack(), 800);
+    return;
+  }
+
+  settings = getSettings();
+  deckWords = deck.words;
+  records = [];
+  detector = createTiltDetector({
+    feedbackMs: FEEDBACK_MS,
+    invertTilt: settings.invertTilt
+  });
+
+  deckId.value = deck.id;
+  deckTitle.value = deck.title;
+  duration.value = settings.duration;
+  durationLabel.value = formatDurationLabel(settings.duration);
+  timeLeft.value = settings.duration;
+  timeDisplay.value = formatTimerDisplay(settings.duration);
+  controlMode.value = settings.controlMode;
+
+  setKeepScreenOnSafe(true);
+  startAccelerometer();
+});
+
+onHide(() => {
+  if (phase.value === 'playing') {
+    onPause();
+  } else if (phase.value === 'countdown') {
+    clearAllTimers();
+    phase.value = 'ready';
+  }
+  stopAccelerometer();
+});
+
+onShow(() => {
+  lockScreenOrientation('landscape');
+  if (deckWords.length > 0 && !accelRunning) {
+    startAccelerometer();
+  }
+});
+
+onUnload(() => {
+  clearAllTimers();
+  stopAccelerometer();
+  setKeepScreenOnSafe(false);
+});
+</script>
+
+<style scoped>
+.game-root {
+  background-color: #1B2468;
+  color: #FFFFFF;
+  position: relative;
+  transition: background-color 0.14s ease;
+}
+
+.game-root.feedback-correct {
+  background-color: #12B872;
+}
+
+.game-root.feedback-skip {
+  background-color: #F97316;
+}
+
+.ready-stage {
+  width: 100%;
+  height: 100%;
+  padding: max(4vh, env(safe-area-inset-top)) calc(5vw + env(safe-area-inset-right))
+    calc(5vh + env(safe-area-inset-bottom)) calc(5vw + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.ready-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ghost-btn {
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background-color: rgba(255, 255, 255, 0.12);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.deck-pill {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background-color: rgba(255, 210, 51, 0.18);
+  border: 2px solid #FFD233;
+  color: #FFD233;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ready-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.ready-title {
+  font-size: 11vh;
+  font-weight: 900;
+  letter-spacing: 2px;
+  margin-bottom: 3vh;
+}
+
+.ready-sub {
+  font-size: 4.5vh;
+  color: rgba(255, 255, 255, 0.86);
+  font-weight: 600;
+  max-width: 78vw;
+  line-height: 1.5;
+  margin-bottom: 4vh;
+}
+
+.upright-pill {
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #E2E8F0;
+  margin-bottom: 4vh;
+}
+
+.upright-ok {
+  background-color: #12B872;
+  color: #FFFFFF;
+}
+
+.start-cta {
+  padding: 12px 30px;
+  border-radius: 999px;
+  background-color: #FFD233;
+  color: #1A1A2E;
+  border: 3px solid #1A1A2E;
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.32);
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.countdown-stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: #FFD233;
+  color: #1A1A2E;
+}
+
+.countdown-tip {
+  font-size: 6vh;
+  font-weight: 900;
+  margin-bottom: 2vh;
+}
+
+.countdown-num {
+  font-size: 44vh;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.countdown-deck {
+  margin-top: 2vh;
+  font-size: 5vh;
+  font-weight: 800;
+  opacity: 0.75;
+}
+
+.play-stage {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(4vh, env(safe-area-inset-top)) calc(4vw + env(safe-area-inset-right))
+    calc(4vh + env(safe-area-inset-bottom)) calc(4vw + env(safe-area-inset-left));
+}
+
+.touch-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  z-index: 2;
+}
+
+.touch-half {
+  flex: 1;
+  height: 100%;
+}
+
+.hud-top {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hud-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+
+.pause-chip {
+  padding: 7px 14px;
+  border-radius: 999px;
+  background-color: rgba(0, 0, 0, 0.28);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.score-chip {
+  padding: 7px 14px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.timer-pill {
+  padding: 5px 24px;
+  border-radius: 999px;
+  background-color: #FFD233;
+  color: #1A1A2E;
+  border: 3px solid #1A1A2E;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+  font-size: 24px;
+  font-weight: 900;
+}
+
+.timer-urgent {
+  background-color: #FF4D4F;
+  color: #FFFFFF;
+}
+
+.hud-spacer {
+  flex: 1;
+}
+
+.word-stage {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 4vw;
+  pointer-events: none;
+}
+
+.word-main {
+  font-weight: 900;
+  letter-spacing: 4px;
+  line-height: 1.12;
+  color: #FFFFFF;
+  text-shadow: 0 5px 0 rgba(0, 0, 0, 0.28);
+}
+
+.feedback-big {
+  font-size: 24vh;
+  font-weight: 900;
+  letter-spacing: 6px;
+  text-shadow: 0 5px 0 rgba(0, 0, 0, 0.22);
+}
+
+.feedback-sub {
+  margin-top: 3vh;
+  font-size: 5.5vh;
+  font-weight: 800;
+  opacity: 0.92;
+}
+
+.hud-bottom {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  pointer-events: none;
+}
+
+.bottom-status {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.pause-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background-color: rgba(17, 20, 48, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pause-card {
+  width: 68vw;
+  max-width: 460px;
+  background-color: #FFFBF0;
+  color: #1A1A2E;
+  border: 4px solid #1A1A2E;
+  border-radius: 22px;
+  box-shadow: 0 8px 0 #1A1A2E;
+  padding: 24px 26px;
+  text-align: center;
+}
+
+.pause-title {
+  display: block;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.pause-meta {
+  display: block;
+  margin-top: 6px;
+  margin-bottom: 20px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #5C5E74;
+}
+
+.pause-btns {
+  display: flex;
+  gap: 12px;
+}
+
+.p-btn {
+  flex: 1;
+  padding: 12px 8px;
+  border-radius: 14px;
+  border: 3px solid #1A1A2E;
+  box-shadow: 0 4px 0 #1A1A2E;
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.p-btn-green {
+  background-color: #12B872;
+  color: #FFFFFF;
+}
+
+.p-btn-yellow {
+  background-color: #FFD233;
+  color: #1A1A2E;
+}
+
+.p-btn-light {
+  background-color: #FFFFFF;
+  color: #1A1A2E;
+}
+</style>

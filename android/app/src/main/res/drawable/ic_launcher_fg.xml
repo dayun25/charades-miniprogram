@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 实体卡牌风百宝箱图标 -->
+    <path
+        android:fillColor="#1A1A2E"
+        android:pathData="M30,44 L78,44 C81.3,44 84,46.7 84,50 L84,76 C84,79.3 81.3,82 78,82 L30,82 C26.7,82 24,79.3 24,76 L24,50 C24,46.7 26.7,44 30,44 Z" />
+    <path
+        android:fillColor="#FFFBF0"
+        android:pathData="M31,48 L77,48 C78.7,48 80,49.3 80,51 L80,74 C80,75.7 78.7,77 77,77 L31,77 C29.3,77 28,75.7 28,74 L28,51 C28,49.3 29.3,48 31,48 Z" />
+    <!-- 提手 -->
+    <path
+        android:strokeColor="#1A1A2E"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M42,44 L42,35 C42,32.2 44.2,30 47,30 L61,30 C63.8,30 66,32.2 66,35 L66,44" />
+    <!-- 箱盖分隔线 -->
+    <path
+        android:strokeColor="#1A1A2E"
+        android:strokeWidth="4"
+        android:pathData="M28,59 L80,59" />
+    <!-- 绿色中扣 -->
+    <path
+        android:fillColor="#12B872"
+        android:strokeColor="#1A1A2E"
+        android:strokeWidth="3.5"
+        android:pathData="M48,54 L60,54 L60,66 L48,66 Z" />
+</vector>

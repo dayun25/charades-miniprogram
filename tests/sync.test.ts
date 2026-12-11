@@ -1,0 +1,373 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import {
+  getCloudSyncConfig,
+  isCloudSyncConfigured,
+  saveCloudSyncConfig
+} from '@/shared/utils/cloudConfig';
+import { clearMemoryStorage } from '@/shared/utils/storage';
+import {
+  computeAdaptivePollDelayMs,
+  createUniCloudAdapter,
+  testUniCloudEndpoint
+} from '@/packages/scoreboard/sync/unicloud';
+import {
+  chunkArray,
+  createLanUdpAdapter,
+  decodeUdpMessage,
+  LAN_UDP_PORT,
+  startLanRoomDiscovery
+} from '@/packages/scoreboard/sync/lanUdp';
+import {
+  setLanSyncAdapter,
+  setScoreSyncAdapter,
+  useScoreboardStore
+} from '@/packages/scoreboard/store';
+import type { ScoreEvent } from '@/packages/scoreboard/types';
+import type { CloudRoomMeta, RoomSyncAdapter } from '@/packages/scoreboard/sync/types';
+
+function encodeUtf8ToArrayBuffer(text: string): ArrayBuffer {
+  return new TextEncoder().encode(text).buffer;
+}
+
+describe('跨网配置与省额度支付宝云同步', () => {
+  beforeEach(() => {
+    clearMemoryStorage();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('正确读写支付宝云与 MemFire 配置并裁剪轮询间隔', () => {
+    expect(isCloudSyncConfigured()).toBe(false);
+
+    saveCloudSyncConfig({
+      provider: 'unicloud',
+      unicloudEndpoint: 'https://demo.api-hz.cloudbasefunction.cn/score-sync/',
+      unicloudToken: 'secret123',
+      pollIntervalSec: 12
+    });
+
+    const cfg = getCloudSyncConfig();
+    expect(cfg.provider).toBe('unicloud');
+    expect(cfg.unicloudEndpoint).toBe('https://demo.api-hz.cloudbasefunction.cn/score-sync');
+    expect(cfg.unicloudToken).toBe('secret123');
+    expect(cfg.pollIntervalSec).toBe(12);
+    expect(isCloudSyncConfigured(cfg)).toBe(true);
+
+    // 0 表示纯手动模式
+    saveCloudSyncConfig({ pollIntervalSec: 0 });
+    expect(getCloudSyncConfig().pollIntervalSec).toBe(0);
+  });
+
+  it('智能变频轮询随闲置时间自动降频，设为 0 时关闭后台轮询', () => {
+    expect(computeAdaptivePollDelayMs(0, 0)).toBe(0);
+    expect(computeAdaptivePollDelayMs(12, 10_000)).toBe(12_000);
+    expect(computeAdaptivePollDelayMs(12, 70_000)).toBe(24_000);
+    expect(computeAdaptivePollDelayMs(12, 200_000)).toBe(45_000);
+  });
+
+  it('300ms 内连续多次记分合并为 1 次云函数调用，并在同一次响应里带回远端新分', async () => {
+    saveCloudSyncConfig({
+      provider: 'unicloud',
+      unicloudEndpoint: 'https://demo.api-hz.cloudbasefunction.cn/score-sync',
+      unicloudToken: 'tk1',
+      pollIntervalSec: 0
+    });
+
+    const requests: Array<{ url: string; header: Record<string, string>; data: Record<string, unknown> }> = [];
+    const remoteEv: ScoreEvent = {
+      id: 'ev_remote_1',
+      type: 'delta',
+      playerId: 'p2',
+      amount: 5,
+      actor: '好友',
+      createdAt: 5000
+    };
+
+    (globalThis as unknown as { uni: unknown }).uni = {
+      request: (opts: {
+        url: string;
+        header: Record<string, string>;
+        data: Record<string, unknown>;
+        success: (res: { statusCode: number; data: unknown }) => void;
+      }) => {
+        requests.push({ url: opts.url, header: opts.header, data: opts.data });
+        if (opts.data.action === 'ping') {
+          opts.success({ statusCode: 200, data: { ok: true, service: 'playbox-score-sync' } });
+          return;
+        }
+        opts.success({
+          statusCode: 200,
+          data: {
+            ok: true,
+            events: [remoteEv],
+            meta: null,
+            metaUpdatedAt: 1000
+          }
+        });
+      }
+    };
+
+    const pingRes = await testUniCloudEndpoint(
+      'https://demo.api-hz.cloudbasefunction.cn/score-sync',
+      'tk1'
+    );
+    expect(pingRes.ok).toBe(true);
+    expect(requests[0].header['x-playbox-token']).toBe('tk1');
+
+    const adapter = createUniCloudAdapter();
+    const receivedEvents: ScoreEvent[] = [];
+    const unsub = adapter.subscribe('ABC123', {
+      onEvents: (evs) => receivedEvents.push(...evs),
+      onMetaUpdate: () => {},
+      onStatusChange: () => {}
+    });
+
+    // 进房先有 1 次 pull
+    const beforePushCount = requests.length;
+
+    const e1: ScoreEvent = { id: 'e1', type: 'delta', playerId: 'p1', amount: 1, actor: '我', createdAt: 1000 };
+    const e2: ScoreEvent = { id: 'e2', type: 'delta', playerId: 'p1', amount: 1, actor: '我', createdAt: 1100 };
+    const e3: ScoreEvent = { id: 'e3', type: 'delta', playerId: 'p1', amount: 1, actor: '我', createdAt: 1200 };
+
+    const p1 = adapter.pushEvents('ABC123', [e1]);
+    const p2 = adapter.pushEvents('ABC123', [e2]);
+    const p3 = adapter.pushEvents('ABC123', [e3]);
+
+    // 触发 300ms 合包防抖
+    await vi.advanceTimersByTimeAsync(350);
+    await Promise.all([p1, p2, p3]);
+
+    // 3 次连点只产生了 1 次 push_events 请求
+    expect(requests.length - beforePushCount).toBe(1);
+    const pushReq = requests[requests.length - 1];
+    expect(pushReq.data.action).toBe('push_events');
+    expect((pushReq.data.events as ScoreEvent[]).map((e) => e.id)).toEqual(['e1', 'e2', 'e3']);
+    // 写入响应同时带回了好友的新事件
+    expect(receivedEvents.some((e) => e.id === 'ev_remote_1')).toBe(true);
+
+    unsub();
+  });
+});
+
+describe('局域网 UDP 实时同步与双模 Store 编排', () => {
+  beforeEach(() => {
+    clearMemoryStorage();
+    setActivePinia(createPinia());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (globalThis as unknown as { wx?: unknown }).wx;
+  });
+
+  it('纯 JS UTF-8 解码正确还原中文和 Emoji，切片工具正确分包', () => {
+    const sample = JSON.stringify({ title: '周五麻将局🀄', players: ['张三', '李四'] });
+    const decoded = decodeUdpMessage(encodeUtf8ToArrayBuffer(sample));
+    expect(decoded).toBe(sample);
+
+    const chunks = chunkArray([1, 2, 3, 4, 5], 2);
+    expect(chunks).toEqual([[1, 2], [3, 4], [5]]);
+  });
+
+  it('模拟局域网 UDP 房间广播发现、事件实时同步与好友计数', () => {
+    type Listener = (res: { message: ArrayBuffer | string; remoteInfo: { address: string; port: number } }) => void;
+    const sockets: Array<{
+      id: number;
+      port: number;
+      listeners: Listener[];
+      closed: boolean;
+    }> = [];
+
+    let nextPort = 50000;
+    (globalThis as unknown as { wx: unknown }).wx = {
+      createUDPSocket: () => {
+        const entry = {
+          id: sockets.length + 1,
+          port: 0,
+          listeners: [] as Listener[],
+          closed: false
+        };
+        sockets.push(entry);
+        return {
+          bind(port?: number) {
+            entry.port = port || nextPort++;
+            return entry.port;
+          },
+          onMessage(cb: Listener) {
+            entry.listeners.push(cb);
+          },
+          onError() {},
+          send(opts: { address: string; port: number; message: string | ArrayBuffer }) {
+            // 路由给其他所有未关闭的 socket（模拟局域网同网段收发）
+            for (const other of sockets) {
+              if (other === entry || other.closed) continue;
+              if (opts.address === '255.255.255.255' || other.port === opts.port) {
+                for (const fn of other.listeners) {
+                  fn({
+                    message:
+                      typeof opts.message === 'string'
+                        ? encodeUtf8ToArrayBuffer(opts.message)
+                        : opts.message,
+                    remoteInfo: { address: `192.168.1.${10 + entry.id}`, port: entry.port || LAN_UDP_PORT }
+                  });
+                }
+              }
+            }
+          },
+          close() {
+            entry.closed = true;
+          }
+        };
+      }
+    };
+
+    const hostAdapter = createLanUdpAdapter();
+    const receivedOnHost: ScoreEvent[] = [];
+    const peerCounts: number[] = [];
+
+    const meta: CloudRoomMeta = {
+      roomCode: 'LAN999',
+      title: '桌游局域网房',
+      initialScore: 0,
+      quickSteps: [1, 5, 10],
+      players: [
+        { id: 'p1', name: '甲', color: '#FFD233', active: true },
+        { id: 'p2', name: '乙', color: '#5EEAD4', active: true }
+      ],
+      hostClientId: 'host_dev',
+      updatedAt: 1000
+    };
+
+    const unsubHost = hostAdapter.subscribe('LAN999', {
+      onEvents: (evs) => receivedOnHost.push(...evs),
+      onMetaUpdate: () => {},
+      onStatusChange: () => {},
+      onPeerCountChange: (c) => peerCounts.push(c),
+      getSessionSnapshot: () => ({ meta, events: [] })
+    });
+
+    // 另一台设备在大厅扫描（注：同一测试进程 clientId 相同，模拟远端需发异 cid 包）
+    const discovered: string[] = [];
+    const stopScan = startLanRoomDiscovery((rooms) => {
+      discovered.splice(0, discovered.length, ...rooms.map((r) => r.roomCode));
+    });
+
+    // 模拟另一台手机（不同 cid）发来 discover 和 score event
+    const remoteSocket = sockets[0];
+    for (const fn of remoteSocket.listeners) {
+      fn({
+        message: encodeUtf8ToArrayBuffer(
+          JSON.stringify({
+            t: 'ev',
+            room: 'LAN999',
+            cid: 'other_phone_2',
+            events: [{ id: 'lan_ev_1', type: 'delta', playerId: 'p1', amount: 10, actor: '乙', createdAt: 2000 }]
+          })
+        ),
+        remoteInfo: { address: '192.168.1.88', port: LAN_UDP_PORT }
+      });
+    }
+
+    expect(receivedOnHost.map((e) => e.id)).toEqual(['lan_ev_1']);
+    expect(peerCounts[peerCounts.length - 1]).toBe(1);
+
+    stopScan();
+    unsubHost();
+  });
+
+  it('Store 支持局域网开房、跨网开房以及 joinRoomAuto 自动降级探测', async () => {
+    const cloudMeta: CloudRoomMeta = {
+      roomCode: 'CLD888',
+      title: '云端牌局',
+      initialScore: 0,
+      quickSteps: [1, 5, 10],
+      players: [
+        { id: 'p1', name: 'A', color: '#FFD233', active: true },
+        { id: 'p2', name: 'B', color: '#5EEAD4', active: true }
+      ],
+      hostClientId: 'h1',
+      updatedAt: 1000
+    };
+    const lanMeta: CloudRoomMeta = {
+      ...cloudMeta,
+      roomCode: 'LAN777',
+      title: '局域网牌局'
+    };
+
+    const mockCloud: RoomSyncAdapter = {
+      name: 'mock-cloud',
+      isConfigured: () => true,
+      createRoom: async () => cloudMeta,
+      fetchRoom: async (code) => (code === 'CLD888' ? { meta: cloudMeta, events: [] } : null),
+      pushEvents: async () => {},
+      updateRoomMeta: async () => {},
+      subscribe: (_code, handlers) => {
+        handlers.onStatusChange('polling');
+        return () => {};
+      }
+    };
+
+    const mockLan: RoomSyncAdapter = {
+      name: 'mock-lan',
+      isConfigured: () => true,
+      createRoom: async () => lanMeta,
+      fetchRoom: async (code) => (code === 'LAN777' ? { meta: lanMeta, events: [] } : null),
+      pushEvents: async () => {},
+      updateRoomMeta: async () => {},
+      subscribe: (_code, handlers) => {
+        handlers.onStatusChange('lan-live');
+        handlers.onPeerCountChange?.(2);
+        return () => {};
+      }
+    };
+
+    setScoreSyncAdapter(mockCloud);
+    setLanSyncAdapter(mockLan);
+
+    const store = useScoreboardStore();
+    store.startNewSession({ title: '测试局', playerCount: 2 });
+
+    // 开启局域网房间
+    const lanCreated = await store.enableLanRoom();
+    expect(lanCreated.ok).toBe(true);
+    expect(store.activeSession?.syncMode).toBe('lan');
+    expect(store.syncState).toBe('lan-live');
+    expect(store.lanPeerCount).toBe(2);
+
+    // 自动探测加入云端房间
+    const joinCloud = await store.joinRoomAuto('CLD888');
+    expect(joinCloud.ok).toBe(true);
+    expect(joinCloud.mode).toBe('cloud');
+    expect(store.activeSession?.syncMode).toBe('cloud');
+
+    // 云端查不到时，自动降级到局域网 UDP 进房
+    const joinLanFallback = await store.joinRoomAuto('LAN777');
+    expect(joinLanFallback.ok).toBe(true);
+    expect(joinLanFallback.mode).toBe('lan');
+    expect(store.activeSession?.syncMode).toBe('lan');
+  });
+
+  it('不限人数新增玩家，并支持好友认领席位或作为新玩家绑定微信头像昵称', () => {
+    const store = useScoreboardStore();
+    store.startNewSession({ title: '大团建', playerCount: 15 });
+    expect(store.activeSession?.players.length).toBe(15);
+
+    store.addPlayer('第16人', 'https://thirdwx.qlogo.cn/a.jpg');
+    expect(store.activeSession?.players.length).toBe(16);
+
+    const firstId = store.activeSession!.players[0].id;
+    const claimed = store.claimOrJoinWithWechatProfile({
+      nickname: '微信阿强',
+      avatarUrl: 'https://thirdwx.qlogo.cn/qiang.jpg',
+      targetPlayerId: firstId
+    });
+    expect(claimed.action).toBe('claimed');
+    expect(store.activeSession!.players[0].name).toBe('微信阿强');
+    expect(store.activeSession!.players[0].avatarUrl).toBe('https://thirdwx.qlogo.cn/qiang.jpg');
+  });
+});

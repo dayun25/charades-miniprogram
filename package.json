@@ -1,0 +1,38 @@
+{
+  "name": "party-playbox-miniprogram",
+  "version": "2.0.0",
+  "private": true,
+  "description": "大云的百宝箱 — 朋友线下聚会游戏工具集成微信小程序（比划词卡 + 全能通用计分板）",
+  "scripts": {
+    "dev:mp-weixin": "uni -p mp-weixin",
+    "build:mp-weixin": "uni build -p mp-weixin",
+    "dev:v1": "node -e \"process.env.VITE_RELEASE_MODE='charades-only'; require('child_process').execSync('pnpm dev:mp-weixin', { stdio: 'inherit' })\"",
+    "build:v1": "node -e \"process.env.VITE_RELEASE_MODE='charades-only'; require('child_process').execSync('pnpm build:mp-weixin', { stdio: 'inherit' })\"",
+    "dev:app": "uni -p app",
+    "build:app": "uni build -p app",
+    "dev:h5": "uni",
+    "build:h5": "uni build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-5030920261208003",
+    "@dcloudio/uni-app-plus": "3.0.0-5030920261208003",
+    "@dcloudio/uni-components": "3.0.0-5030920261208003",
+    "@dcloudio/uni-h5": "3.0.0-5030920261208003",
+    "@dcloudio/uni-mp-weixin": "3.0.0-5030920261208003",
+    "pinia": "^2.1.7",
+    "vue": "3.4.21"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "^3.4.8",
+    "@dcloudio/uni-cli-shared": "3.0.0-5030920261208003",
+    "@dcloudio/vite-plugin-uni": "3.0.0-5030920261208003",
+    "@types/node": "^22.0.0",
+    "miniprogram-api-typings": "^3.12.2",
+    "typescript": "^5.4.5",
+    "vite": "5.2.8",
+    "vitest": "^1.6.1"
+  }
+}

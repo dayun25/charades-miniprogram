@@ -1,0 +1,164 @@
+import { readStorage, writeStorage } from './storage';
+
+const CLOUD_CONFIG_KEY = 'playbox_cloud_config_v2';
+const LEGACY_MEMFIRE_KEY = 'playbox_memfire_override_v1';
+
+export type CloudProvider = 'unicloud' | 'memfire';
+
+export interface CloudSyncConfig {
+  provider: CloudProvider;
+  /** uniCloud 支付宝云云函数 URL 化地址，例如 https://{spaceId}.api-hz.cloudbasefunction.cn/score-sync */
+  unicloudEndpoint: string;
+  /** 可选：自定义安全口令，防止免费云函数额度被外部恶意刷爆 */
+  unicloudToken: string;
+  /** 省额度轮询基线间隔（秒）：0 表示仅操作时同步+手动刷新，默认 12 秒（闲置自动降频） */
+  pollIntervalSec: number;
+  /** 兼容 MemFire Cloud / 原版 Supabase */
+  memfireUrl: string;
+  memfireAnonKey: string;
+}
+
+export interface MemfireConfig {
+  url: string;
+  anonKey: string;
+}
+
+function normalizeUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, '');
+}
+
+function isPlaceholderValue(val: string): boolean {
+  if (!val) return true;
+  return (
+    val.includes('your-project-ref') ||
+    val.includes('your-memfire-anon-key') ||
+    val.includes('your-space-id') ||
+    val.includes('your-optional-token')
+  );
+}
+
+function sanitizePollInterval(val: unknown): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 12;
+  if (num <= 0) return 0;
+  return Math.max(5, Math.min(60, Math.round(num)));
+}
+
+export function getCloudSyncConfig(): CloudSyncConfig {
+  const saved = readStorage<Partial<CloudSyncConfig> | null>(CLOUD_CONFIG_KEY, null);
+  const legacy = readStorage<Partial<MemfireConfig> | null>(LEGACY_MEMFIRE_KEY, null);
+
+  const envProvider = (import.meta.env?.VITE_CLOUD_PROVIDER || '').trim().toLowerCase();
+  const envUniEndpoint = normalizeUrl(import.meta.env?.VITE_UNICLOUD_ENDPOINT || '');
+  const envUniToken = (import.meta.env?.VITE_UNICLOUD_TOKEN || '').trim();
+  const envPoll = import.meta.env?.VITE_CLOUD_POLL_INTERVAL_SEC;
+  const envMemUrl = normalizeUrl(import.meta.env?.VITE_MEMFIRE_URL || '');
+  const envMemKey = (import.meta.env?.VITE_MEMFIRE_ANON_KEY || '').trim();
+
+  const rawUniEndpoint = normalizeUrl(
+    saved?.unicloudEndpoint !== undefined ? saved.unicloudEndpoint : envUniEndpoint
+  );
+  const unicloudEndpoint = isPlaceholderValue(rawUniEndpoint) ? '' : rawUniEndpoint;
+
+  const rawUniToken = (
+    saved?.unicloudToken !== undefined ? saved.unicloudToken : envUniToken
+  ).trim();
+  const unicloudToken = isPlaceholderValue(rawUniToken) ? '' : rawUniToken;
+
+  const rawMemUrl = normalizeUrl(
+    saved?.memfireUrl !== undefined
+      ? saved.memfireUrl
+      : legacy?.url !== undefined
+        ? legacy.url
+        : envMemUrl
+  );
+  const rawMemKey = (
+    saved?.memfireAnonKey !== undefined
+      ? saved.memfireAnonKey
+      : legacy?.anonKey !== undefined
+        ? legacy.anonKey
+        : envMemKey
+  ).trim();
+
+  const memfireValid = !isPlaceholderValue(rawMemUrl) && !isPlaceholderValue(rawMemKey);
+  const memfireUrl = memfireValid ? rawMemUrl : '';
+  const memfireAnonKey = memfireValid ? rawMemKey : '';
+
+  let provider: CloudProvider;
+  if (saved?.provider === 'unicloud' || saved?.provider === 'memfire') {
+    provider = saved.provider;
+  } else if (envProvider === 'unicloud' || envProvider === 'memfire') {
+    provider = envProvider;
+  } else if (unicloudEndpoint) {
+    provider = 'unicloud';
+  } else if (memfireValid) {
+    provider = 'memfire';
+  } else {
+    provider = 'unicloud';
+  }
+
+  const pollIntervalSec = sanitizePollInterval(
+    saved?.pollIntervalSec !== undefined
+      ? saved.pollIntervalSec
+      : envPoll !== undefined && envPoll !== ''
+        ? envPoll
+        : 12
+  );
+
+  return {
+    provider,
+    unicloudEndpoint,
+    unicloudToken,
+    pollIntervalSec,
+    memfireUrl,
+    memfireAnonKey
+  };
+}
+
+export function isCloudSyncConfigured(cfg: CloudSyncConfig = getCloudSyncConfig()): boolean {
+  if (cfg.provider === 'unicloud') {
+    return Boolean(cfg.unicloudEndpoint);
+  }
+  return Boolean(cfg.memfireUrl && cfg.memfireAnonKey);
+}
+
+export function getActiveCloudProviderLabel(cfg: CloudSyncConfig = getCloudSyncConfig()): string {
+  if (!isCloudSyncConfigured(cfg)) return '未配置云端';
+  return cfg.provider === 'unicloud' ? '支付宝云 · 省额度' : 'MemFire / Supabase';
+}
+
+export function saveCloudSyncConfig(patch: Partial<CloudSyncConfig>): CloudSyncConfig {
+  const current = getCloudSyncConfig();
+  const next: CloudSyncConfig = {
+    provider: patch.provider === 'memfire' || patch.provider === 'unicloud' ? patch.provider : current.provider,
+    unicloudEndpoint:
+      patch.unicloudEndpoint !== undefined ? normalizeUrl(patch.unicloudEndpoint) : current.unicloudEndpoint,
+    unicloudToken:
+      patch.unicloudToken !== undefined ? patch.unicloudToken.trim() : current.unicloudToken,
+    pollIntervalSec:
+      patch.pollIntervalSec !== undefined
+        ? sanitizePollInterval(patch.pollIntervalSec)
+        : current.pollIntervalSec,
+    memfireUrl: patch.memfireUrl !== undefined ? normalizeUrl(patch.memfireUrl) : current.memfireUrl,
+    memfireAnonKey:
+      patch.memfireAnonKey !== undefined ? patch.memfireAnonKey.trim() : current.memfireAnonKey
+  };
+  writeStorage(CLOUD_CONFIG_KEY, next);
+  return next;
+}
+
+export function getMemfireConfig(): MemfireConfig {
+  const cfg = getCloudSyncConfig();
+  return {
+    url: cfg.memfireUrl,
+    anonKey: cfg.memfireAnonKey
+  };
+}
+
+export function saveMemfireConfigOverride(cfg: MemfireConfig): void {
+  saveCloudSyncConfig({
+    provider: cfg.url.trim() && cfg.anonKey.trim() ? 'memfire' : 'unicloud',
+    memfireUrl: cfg.url,
+    memfireAnonKey: cfg.anonKey
+  });
+}

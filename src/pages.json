@@ -1,0 +1,92 @@
+{
+  "pages": [
+    {
+      "path": "pages/hub/index",
+      "style": {
+        "navigationStyle": "custom",
+        "pageOrientation": "portrait"
+      }
+    }
+  ],
+  "subPackages": [
+    {
+      "root": "packages/charades",
+      "pages": [
+        {
+          "path": "pages/home/index",
+          "style": {
+            "navigationStyle": "custom",
+            "pageOrientation": "landscape",
+            "disableScroll": true
+          }
+        },
+        {
+          "path": "pages/game/index",
+          "style": {
+            "navigationStyle": "custom",
+            "pageOrientation": "landscape",
+            "disableScroll": true
+          }
+        },
+        {
+          "path": "pages/result/index",
+          "style": {
+            "navigationStyle": "custom",
+            "pageOrientation": "landscape",
+            "disableScroll": true
+          }
+        },
+        {
+          "path": "pages/custom/index",
+          "style": {
+            "navigationStyle": "custom",
+            "pageOrientation": "landscape",
+            "disableScroll": true
+          }
+        }
+      ]
+    },
+    {
+      "root": "packages/scoreboard",
+      "pages": [
+        {
+          "path": "pages/lobby/index",
+          "style": {
+            "navigationStyle": "custom",
+            "pageOrientation": "portrait"
+          }
+        },
+        {
+          "path": "pages/board/index",
+          "style": {
+            "navigationStyle": "custom",
+            "pageOrientation": "portrait"
+          }
+        },
+        {
+          "path": "pages/versus/index",
+          "style": {
+            "navigationStyle": "custom",
+            "pageOrientation": "landscape",
+            "disableScroll": true
+          }
+        }
+      ]
+    }
+  ],
+  "preloadRule": {
+    "pages/hub/index": {
+      "network": "all",
+      "packages": ["packages/scoreboard"]
+    }
+  },
+  "globalStyle": {
+    "navigationStyle": "custom",
+    "navigationBarBackgroundColor": "#FFFBF0",
+    "navigationBarTitleText": "大云的百宝箱",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#FFFBF0",
+    "backgroundTextStyle": "dark",
+    "pageOrientation": "portrait"
+  }
+}

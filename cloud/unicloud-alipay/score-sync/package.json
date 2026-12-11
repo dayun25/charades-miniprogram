@@ -1,0 +1,9 @@
+{
+  "name": "score-sync",
+  "version": "1.0.0",
+  "description": "聚玩工具箱全能计分板 — uniCloud 支付宝云省额度同步云函数",
+  "main": "index.js",
+  "extensions": {
+    "uni-cloud-jql": {}
+  }
+}

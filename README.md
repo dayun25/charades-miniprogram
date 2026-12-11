@@ -1,58 +1,99 @@
-# 比划词卡（微信小程序 · 你比划我猜）
+# 大云的百宝箱（微信小程序 + App + H5 · 线下聚会工具合集）
 
-线下聚会单机版「你比划我猜」微信小程序：启动即**全页面横屏**（掌机式分栏自适应不同屏幕比例），全程**闭嘴纯肢体表演**，支持**横屏举头顶体感翻转判定**（前倾低头答对、后仰抬头跳过）与**触屏备用操作**，支持 **15 秒 ~ 10 分钟自定义时长**，内置 **4 大融合经典主题 8323 个不重复词条** + **本地自定义词包批量导入**，零服务器依赖，个人主体即可发布上线。
+朋友线下聚会工具集成平台，采用 **uni-app（Vue 3 + TypeScript + Pinia）+ 独立分包 + Local-First（本地优先）+ 多端编译（微信小程序 / App / H5）** 架构：
 
-## 快速在微信开发者工具中运行
+- **全能通用计分板**（兼容台球 / 麻将 / 扑克 / 桌游等任意场景）：
+  - **2~12 人通用自适应布局**：2 人自动呈现大字号对决计分板（支持一键进入**横屏大屏翻牌模式**），3~12 人自动切换卡片网格。
+  - **独立加减分 + 玩家间划账（零和记分）**：支持多选付分人（如 3 家给 1 家），结束一键生成**最少转账次数结账方案**。
+  - **全量不可变流水 + 精准撤销 + 断电续局**：优先写本地存储，零网络也能秒记；支持微信卡片转发账单快照，也可一键开启 **MemFire Cloud 实时房间** 让全桌好友同步看分/共同记分。
+- **比划词卡**（经典「你比划我猜」独立分包）：
+  - 全程横屏掌机式分栏，举头顶体感翻转判定（低头答对、抬头跳过）+ 触屏备用操作。
+  - 支持 15 秒 ~ 10 分钟自定义时长、4 大经典主题词库跨局不重复抽题、本地自定义词包批量导入与结算点击纠错。
 
-1. 下载并打开 [微信开发者工具](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html)。
-2. 选择「导入项目」，项目目录填写当前文件夹路径：`C:\workspace\Codebases\charades-miniprogram`。
-3. AppID 阶段选择：
-   - **本地体验**：直接使用 `project.config.json` 中默认的测试号（或微信开发者工具提供的测试号）。
-   - **真机预览与提审发布**：替换为你在 [微信公众平台](https://mp.weixin.qq.com/) 注册的小程序真实 `AppID`。
-4. 开发者工具模拟器没有真实重力传感器，点击任意词库进入横屏页后，可直接**点击左半屏跳过 / 右半屏答对**体验完整流程；点击顶部「预览」用手机扫码即可实测体感翻转。
+---
+
+## 快速开发与在微信开发者工具中运行
+
+### 1. 安装依赖与多端构建命令
+
+```bash
+pnpm install
+
+# ① 微信小程序 · 首版纯比划词卡提审包（输出到 dist/build/mp-weixin）
+pnpm build:v1
+
+# ② 微信小程序 · 完整双工具版（比划词卡 + 全能计分板）
+pnpm dev:mp-weixin
+pnpm build:mp-weixin
+
+# ③ App 端体验测试包资源（输出到 dist/build/app，可导入 HBuilderX 一键云打包 Android APK / iOS 测试包）
+pnpm dev:app
+pnpm build:app
+
+# ④ H5 移动网页版（输出到 dist/build/h5，iOS Safari & 安卓浏览器打开即玩）
+pnpm dev:h5
+pnpm build:h5
+```
+
+### 2. 全自动发布 Android APK 与国内加速下载页（零 HBuilderX）
+本项目内置原生 Android 壳工程（[android/](android/)）与双 GitHub Actions 工作流：
+1. 在 GitHub 仓库 **Settings → Pages → Source** 选择 **GitHub Actions**（仅首次设置一次）。
+2. 提交代码并打版本标签推送即可：
+   ```bash
+   git add .
+   git commit -m "release: v2.0.0"
+   git tag v2.0.0
+   git push origin main --tags
+   ```
+3. GitHub Actions 将全自动完成：
+   - [.github/workflows/release-app.yml](.github/workflows/release-app.yml)：跑通类型检查与全部单测 → 构建离线 H5 资源 → 用 Gradle 编译出已签名的 **`DayunPlaybox-Android.apk`** → 自动发布 GitHub Release；
+   - [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml)：自动把最新 `.apk` 同源镜像到发布页并配置多条国内加速通道（`ghfast.top` / `gh-proxy.com` / 同源直链），同时部署在线 H5 体验版；
+   - 约 3~5 分钟后，打开 **`https://dayun25.github.io/charades-miniprogram/`** 即可一键加速下载安装 Android APK，或用 iPhone 直接打开在线版！
+
+### 3. 导入微信开发者工具
+1. 打开微信开发者工具，选择「导入项目」。
+2. 项目目录指向编译产物目录：
+   - 开发调试：`dist/dev/mp-weixin`
+   - 提审预览：`dist/build/mp-weixin`
+3. AppID 已在 [src/manifest.json](src/manifest.json) 中配置（需要更换时直接修改 `mp-weixin.appid`）。
+
+### 3. 本地自动化测试与类型校验
+
+```bash
+pnpm typecheck
+pnpm test
+```
+
+---
+
+## 开启 MemFire Cloud 免费版多人实时计分（可选）
+
+> 不配置也能 100% 离线使用纯本地计分与微信账单转发；配置后即可一键开启多人实时同步房间（0 服务器费用，免自己备案域名）。
+
+1. 注册并登录 [MemFire Cloud](https://cloud.memfiredb.com/)，创建一个免费应用。
+2. 打开 MemFire 控制台左侧 **SQL 编辑器**，粘贴并执行 [docs/memfire_setup.sql](docs/memfire_setup.sql) 一键建表并开启 Realtime。
+3. 获取项目的 **URL**（如 `https://xxxxx.memfiredb.com`）和 **anon public key**，任选一种方式填入：
+   - **构建注入**：复制 `.env.example` 为 `.env.local` 并填写 `VITE_MEMFIRE_URL` 与 `VITE_MEMFIRE_ANON_KEY`，重新编译；
+   - **真机免重编测试**：直接点击工具箱首页右上角「☁️ 云同步配置」粘贴保存即可。
+4. **小程序上线前**：在微信公众平台 → 开发管理 → 开发设置 → 服务器域名中，将该域名同时添加到：
+   - `request 合法域名`：`https://你的项目域名`
+   - `socket 合法域名`：`wss://你的项目域名`
+
+---
 
 ## 目录结构
 
 ```text
-charades-miniprogram/
-├── app.js / app.json / app.wxss   # 全局入口、页面路由、桌游卡牌风样式系统
-├── project.config.json            # 微信开发者工具工程配置（已配置忽略 tests/scripts）
-├── data/
-│   ├── wordbooks.js               # 内置 4 大融合分类聚合入口
-│   └── words/                     # 4 个独立词库数据模块（共 8323 个全局不重复词条）
-├── utils/
-│   ├── motion.js                  # 加速度计 z 轴低通滤波 + 四态防误触翻转状态机
-│   ├── deck.js                    # Fisher-Yates 洗牌、跨局不重复抽题、字号与称号计算
-│   ├── storage.js                 # 本地设置、自定义词包与抽题进度持久化
-│   ├── validator.js               # 批量粘贴词条解析、去重与校验
-│   └── audio.js                   # 音效播放与触觉震动封装
-├── assets/audio/                  # 5 个程序化生成的无版权轻量 WAV 短音效
-├── pages/
-│   ├── home/                      # 首页（横屏左右分栏）：60s/90s/2分/自定义(≤10分)时长、设置、2x2 四大词库墙
-│   ├── game/                      # 游戏页（横屏全屏）：准备校准、3-2-1、MM:SS 倒计时、体感+触屏答题、暂停
-│   ├── result/                    # 结算页（横屏双栏）：左战绩卡片 + 右 2 列点击纠错复盘墙、转发分享
-│   └── custom/                    # 自定义词包（横屏 Master-Detail 双栏）：左列表 + 右批量粘贴编辑与一键开玩
-├── scripts/generate-audio.js      # 本地重新生成 WAV 音效脚本（不打入小程序包）
-├── docs/design_plan.md            # 产品规划、状态机架构与上线避坑设计文档（不打入小程序包）
-└── tests/core.test.js             # 核心逻辑单元测试（不打入小程序包）
+├── src/
+│   ├── manifest.json                 # 小程序配置（AppID、分包优化、按需注入）
+│   ├── pages.json                    # 主包（竖屏大厅）+ 工具分包路由与按页横竖屏配置
+│   ├── config/tools.ts               # 插件化工具注册表（后续新增工具只需在此注册）
+│   ├── pages/hub/                    # 主包：聚玩工具箱大厅（竖屏）
+│   ├── shared/                       # 公共底座：桌游风样式变量、本地存储、音效震动、全局 Store
+│   ├── static/audio/                 # 5 个无版权轻量 WAV 短音效
+│   └── packages/
+│       ├── charades/                 # 独立分包 1：比划词卡（页面、词库、体感状态机）
+│       └── scoreboard/               # 独立分包 2：全能计分板（流水引擎、Pinia Store、MemFire 同步层、页面）
+├── docs/memfire_setup.sql            # MemFire Cloud 一键建表与 Realtime 开启脚本
+└── tests/                            # Vitest 核心单元测试（charades + scoreboard）
 ```
-
-## 本地自动化自检
-
-```bash
-node tests/core.test.js
-```
-
-## 真机测试与上线发布清单
-
-### 1. 真机必测项（建议 iOS + Android 各测一次）
-- **自动横屏**：从竖屏首页点击词库，确认 `pages/game` 自动横屏全屏显示，且左上角暂停按钮不与微信胶囊冲突。
-- **体感方向核对**：横屏屏幕朝外举在额头，向前低头应触发绿屏「答对！」，向后仰头触发橙屏「跳过」，保持低头不连跳，回正后出下一题。若个别机型方向相反，可在首页打开「⇄ 翻转方向反转」。
-- **常亮与息屏**：连续玩一局 90 秒不自动息屏；中途切后台再回来会自动进入暂停态。
-- **静音与音效**：确认首页关闭「音效 / 震动」后对局静默生效。
-
-### 2. 个人主体发布与过审避坑
-- **注册类型**：选择**普通微信小程序（个人主体）**，不要注册为「小游戏」（小游戏涉及软著/版号门槛）。
-- **定位与简介**：描述为「线下聚会词卡互动工具 / 团建破冰提词器」，避免过度使用“游戏/对战/赌注”等易触发小游戏类目校验的词。
-- **ICP 备案**：微信小程序上线前必须在公众平台免费提交 ICP 备案（通常 3~15 个工作日），建议拿到 AppID 后第一时间提交。
-- **自定义词包审核备注**：提审时可在备注中说明「所有自定义词包仅保存在用户设备本地缓存，无服务端存储与公开传播」，避免触发 UGC 内容安全接口要求。

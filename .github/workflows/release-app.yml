@@ -1,0 +1,136 @@
+name: Build & Publish Android APK Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (例如 v2.0.0)"
+        required: true
+        default: "v2.0.0"
+      notes:
+        description: "更新说明（可选）"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install, typecheck & run unit tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+
+      - name: Build H5 web bundle & WeChat Miniprogram bundle
+        run: |
+          pnpm build:h5
+          pnpm build:mp-weixin
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+          gradle-home-cache-cleanup: true
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Compute App version metadata
+        id: ver
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          VER_NAME="${TAG#v}"
+          VER_CODE="$(node -e '
+            const m = String(process.argv[1] || "").match(/^v?(\d+)\.(\d+)\.(\d+)/);
+            if (!m) { console.log(200); }
+            else { console.log(Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3])); }
+          ' "$TAG")"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VER_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed installable Android APK
+        working-directory: android
+        env:
+          APP_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+        run: gradle assembleRelease --stacktrace
+
+      - name: Verify APK bundles offline H5 & audio assets
+        run: |
+          set -euo pipefail
+          APK_SRC="$(find android/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          test -n "$APK_SRC"
+          echo "Built APK: $APK_SRC"
+          unzip -l "$APK_SRC" | grep -q "assets/www/index.html"
+          unzip -l "$APK_SRC" | grep -q "assets/www/static/audio/correct.wav"
+          mkdir -p release-artifacts
+          cp "$APK_SRC" "release-artifacts/DayunPlaybox-Android.apk"
+          (cd dist/build/mp-weixin && zip -qr ../../../release-artifacts/DayunPlaybox-MP-Weixin.zip .)
+          ls -lh release-artifacts/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dayun-playbox-android-apk
+          path: release-artifacts/*
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          INPUT_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          NOTES="${INPUT_NOTES:-}"
+          if [ -z "$NOTES" ]; then
+            NOTES=$(cat <<EOF
+          ## 大云的百宝箱 ${TAG}
+
+          - 国内多源加速下载页与在线体验版：https://dayun25.github.io/charades-miniprogram/
+          - 内置「比划词卡」（8,001 个规范词条 · 横屏体感翻转 · 跨 5 局防相似冷却）与「全能通用计分板」（2~12 人划账、一键结账、局域网/云同步）
+          - Android 手机直接下载附件 \`DayunPlaybox-Android.apk\` 即可离线安装体验
+          EOF
+          )
+          fi
+
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-artifacts/* --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" release-artifacts/* \
+              -R "${{ github.repository }}" \
+              --title "大云的百宝箱 ${TAG}" \
+              --notes "$NOTES"
+          fi
