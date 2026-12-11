@@ -38,59 +38,6 @@
           </view>
         </view>
       </view>
-
-      <!-- 判定方式与反馈开关 -->
-      <view class="cfg-block">
-        <view class="cfg-head">
-          <text class="cfg-label">判定与反馈</text>
-        </view>
-        <view class="pill-grid-2">
-          <view
-            class="chip-btn"
-            :class="{ 'chip-on': settings.controlMode === 'tilt' }"
-            @tap="onSelectMode('tilt')"
-          >
-            体感翻转
-          </view>
-          <view
-            class="chip-btn"
-            :class="{ 'chip-on': settings.controlMode === 'touch' }"
-            @tap="onSelectMode('touch')"
-          >
-            纯触屏
-          </view>
-        </view>
-        <view class="toggle-row">
-          <view
-            class="mini-t"
-            :class="{ 'mini-t-on': settings.soundEnabled }"
-            @tap="onToggleSound"
-          >
-            🔊 音效
-          </view>
-          <view
-            class="mini-t"
-            :class="{ 'mini-t-on': settings.vibrateEnabled }"
-            @tap="onToggleVibrate"
-          >
-            📳 震动
-          </view>
-          <view
-            v-if="settings.controlMode === 'tilt'"
-            class="mini-t"
-            :class="{ 'mini-t-warn': settings.invertTilt }"
-            @tap="onToggleInvert"
-          >
-            ⇄ {{ settings.invertTilt ? '反转' : '默认' }}
-          </view>
-        </view>
-      </view>
-
-      <!-- 底部自定义词包入口 -->
-      <view class="custom-cta" hover-class="tile-hover" @tap="onOpenCustom">
-        <text class="custom-cta-text">＋ 自定义词包</text>
-        <text class="custom-cta-badge">{{ customDecks.length }} 个</text>
-      </view>
     </view>
 
     <!-- 右侧词库选关墙 -->
@@ -390,8 +337,8 @@ onShareAppMessage(() => ({
   padding: clamp(8px, 2.2vh, 14px) clamp(10px, 1.6vw, 14px);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: clamp(4px, 1.2vh, 10px);
+  justify-content: flex-start;
+  gap: clamp(12px, 3vh, 22px);
   flex-shrink: 0;
   overflow-y: auto;
 }

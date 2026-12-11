@@ -11,6 +11,7 @@
 
       <view class="actions-wrap">
         <view class="action-row">
+          <view class="ink-btn btn-hub" hover-class="ink-btn-hover" @tap="onBackHub">← 大厅</view>
           <view class="ink-btn btn-back" hover-class="ink-btn-hover" @tap="onBackHome">换词库</view>
           <view class="ink-btn ink-btn-primary btn-again" hover-class="ink-btn-hover" @tap="onPlayAgain">
             再来一局
@@ -123,6 +124,11 @@ function onBackHome() {
   safeNavigateBack('/packages/charades/pages/home/index');
 }
 
+function onBackHub() {
+  lockScreenOrientation('portrait');
+  uni.reLaunch({ url: '/pages/hub/index' });
+}
+
 onShareAppMessage(() => {
   const title =
     totalCount.value > 0
@@ -211,14 +217,21 @@ onShareAppMessage(() => {
   gap: 8px;
 }
 
+.btn-hub {
+  flex: 0.95;
+  height: clamp(36px, 10vh, 44px);
+  font-size: 12.5px;
+  background-color: #FFFBF0;
+}
+
 .btn-back {
   flex: 1;
   height: clamp(36px, 10vh, 44px);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .btn-again {
-  flex: 1.4;
+  flex: 1.25;
   height: clamp(36px, 10vh, 44px);
   font-size: 13px;
 }

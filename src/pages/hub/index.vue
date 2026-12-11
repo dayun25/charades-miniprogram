@@ -79,24 +79,16 @@
     </view>
 
     <!-- #ifdef H5 -->
-    <!-- 手机浏览器添加到桌面提示条（已安装为 PWA 或主动关闭后不再展示） -->
-    <view v-if="showPwaHint" class="pwa-tip-bar">
-      <view class="pwa-tip-main" @tap="onTriggerPwaInstall">
-        <text class="pwa-tip-txt">
-          {{
-            canPromptInstall
-              ? '📲 一键添加到手机桌面，全屏秒开无地址栏'
-              : isIosWeb
-                ? '📲 点底部「分享 → 添加到主屏幕」，全屏畅玩像原生 App'
-                : '📲 点浏览器菜单「添加到主屏幕」，全屏秒开可离线玩'
-          }}
-        </text>
-      </view>
-      <view class="pwa-tip-close" @tap.stop="onDismissPwaHint">✕</view>
-    </view>
-
-    <!-- 网页版底部极简离线 APK 下载入口（仅浏览器展示，原生 APK 壳内隐藏） -->
+    <!-- 网页版底部操作区（创建桌面快捷方式 + Android 安装包下载） -->
     <view v-if="isWebBrowser" class="web-footer">
+      <view
+        v-if="!isAlreadyStandalone"
+        class="ink-btn shortcut-btn"
+        hover-class="ink-btn-hover"
+        @tap="onTriggerPwaInstall"
+      >
+        📲 添加到桌面快捷方式
+      </view>
       <text class="web-footer-link" @tap="onOpenDownloadPage">📱 Android 离线安装包下载 ↗</text>
     </view>
     <!-- #endif -->
@@ -236,7 +228,7 @@ import {
   isStandalonePWA,
   lockScreenOrientation
 } from '@/shared/utils/platform';
-import { readStorage, writeStorage } from '@/shared/utils/storage';
+import { readStorage } from '@/shared/utils/storage';
 import {
   getActiveCloudProviderLabel,
   getCloudSyncConfig,
@@ -256,24 +248,19 @@ const POLL_PRESETS = [
   { sec: 0, label: '仅手动' }
 ];
 
-const PWA_HINT_DISMISSED_KEY = 'playbox_pwa_hint_dismissed_v1';
-
 const appStore = useAppStore();
 const isCharadesOnly = IS_CHARADES_ONLY_RELEASE;
 const tools = TOOL_REGISTRY.filter((t) => t.enabled);
 
 const isWebBrowser = ref(isH5Browser());
 const isIosWeb = ref(isIOSBrowser());
-const showPwaHint = ref(false);
+const isAlreadyStandalone = ref(isStandalonePWA());
 const canPromptInstall = ref(false);
 let deferredInstallPrompt: { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null = null;
 
 // #ifdef H5
 if (isH5Browser() && typeof window !== 'undefined') {
-  const dismissed = readStorage<boolean>(PWA_HINT_DISMISSED_KEY, false);
-  const isTouchMobile =
-    isIOSBrowser() || /Android|Mobile/i.test(navigator.userAgent || '');
-  showPwaHint.value = !dismissed && isTouchMobile && !isStandalonePWA();
+  isAlreadyStandalone.value = isStandalonePWA();
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
     deferredInstallPrompt = e as unknown as {
@@ -281,14 +268,12 @@ if (isH5Browser() && typeof window !== 'undefined') {
       userChoice: Promise<{ outcome: string }>;
     };
     canPromptInstall.value = true;
-    if (!readStorage<boolean>(PWA_HINT_DISMISSED_KEY, false) && !isStandalonePWA()) {
-      showPwaHint.value = true;
-    }
   });
   window.addEventListener('appinstalled', () => {
-    showPwaHint.value = false;
+    isAlreadyStandalone.value = true;
     canPromptInstall.value = false;
     deferredInstallPrompt = null;
+    uni.showToast({ title: '已添加到桌面快捷方式', icon: 'success' });
   });
 }
 // #endif
@@ -427,19 +412,30 @@ async function onTriggerPwaInstall() {
       await deferredInstallPrompt.prompt();
       const choice = await deferredInstallPrompt.userChoice;
       if (choice.outcome === 'accepted') {
-        showPwaHint.value = false;
+        isAlreadyStandalone.value = true;
       }
       deferredInstallPrompt = null;
       canPromptInstall.value = false;
+      return;
     } catch {
-      // ignore
+      // fallback to manual guidance below
     }
   }
-}
 
-function onDismissPwaHint() {
-  showPwaHint.value = false;
-  writeStorage(PWA_HINT_DISMISSED_KEY, true);
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isWechatWeb = /MicroMessenger/i.test(ua);
+  const tip = isWechatWeb
+    ? '微信内置浏览器暂不支持直接建桌面图标。请点右上角「···」→「在默认浏览器打开」，再点浏览器菜单「添加到主屏幕」即可！'
+    : isIosWeb.value
+      ? '请点 Safari 底部中间的「分享（↑）」按钮，选择「添加到主屏幕」，即可在桌面创建全屏快捷方式。'
+      : '请点当前浏览器菜单（右上角或底部），选择「添加到主屏幕」或「安装应用」即可在桌面创建快捷方式。';
+
+  uni.showModal({
+    title: '添加到桌面快捷方式',
+    content: tip,
+    showCancel: false,
+    confirmText: '知道了'
+  });
 }
 
 function onToggleSound() {
@@ -876,49 +872,21 @@ onShareAppMessage(() => ({
   margin-top: 2px;
 }
 
-.pwa-tip-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 2px solid #1A1A2E;
-  border-radius: 14px;
-  background-color: #FEF3C7;
-  box-shadow: 0 3px 0 #1A1A2E;
-}
-
-.pwa-tip-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.pwa-tip-txt {
-  font-size: 12px;
-  font-weight: 800;
-  color: #1A1A2E;
-  line-height: 1.4;
-}
-
-.pwa-tip-close {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background-color: rgba(26, 26, 46, 0.12);
-  color: #1A1A2E;
-  font-size: 12px;
-  font-weight: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
 .web-footer {
   margin-top: auto;
-  padding-top: 4px;
+  padding-top: 12px;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.shortcut-btn {
+  width: 100%;
+  height: 44px;
+  background-color: #FEF3C7;
+  color: #1A1A2E;
+  font-size: 13.5px;
 }
 
 .web-footer-link {
