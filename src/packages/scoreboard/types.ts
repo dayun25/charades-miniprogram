@@ -75,6 +75,10 @@ export interface ScoreSession {
   createdAt: number;
   updatedAt: number;
   archived?: boolean;
+  /** 离线待补发到云端的流水事件 ID 列表（持久化在本地，联网/重连后自动补推） */
+  pendingEventIds?: string[];
+  /** 本地房间元信息（加人/改名/改步长）是否有未同步到远端的待补发变更 */
+  metaDirty?: boolean;
 }
 
 export interface PlayerStanding {

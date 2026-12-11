@@ -32,6 +32,7 @@ import {
   setScoreSyncAdapter,
   useScoreboardStore
 } from '@/packages/scoreboard/store';
+import { mergePlayers } from '@/packages/scoreboard/engine';
 import { createMemfireAdapter } from '@/packages/scoreboard/sync/memfire';
 import { getOrCreateClientId } from '@/shared/utils/id';
 import {
@@ -642,5 +643,137 @@ describe('局域网 UDP 实时同步与双模 Store 编排', () => {
     const rpcCalls = calledUrls.filter((u) => u.endsWith('/rest/v1/rpc/cleanup_expired_rooms'));
     // 连续建两次房，6 小时节流只触发 1 次过期清理 RPC
     expect(rpcCalls.length).toBe(1);
+  });
+
+  it('离线待发队列（Outbox）在断网暂存、恢复在线后自动补发到云端', async () => {
+    let isOffline = true;
+    const pushedEvents: ScoreEvent[] = [];
+    const emitter: { status?: (st: 'connecting' | 'live' | 'offline') => void } = {};
+
+    const mockCloud: RoomSyncAdapter = {
+      name: 'mock-outbox',
+      isConfigured: () => true,
+      createRoom: async (s) => ({
+        roomCode: 'OUTBOX1',
+        title: s.title,
+        initialScore: s.initialScore,
+        quickSteps: s.quickSteps,
+        players: s.players,
+        hostClientId: s.hostClientId,
+        updatedAt: Date.now()
+      }),
+      fetchRoom: async () => null,
+      pushEvents: async (_code, events) => {
+        if (isOffline) {
+          throw new Error('网络已断开');
+        }
+        pushedEvents.push(...events);
+      },
+      updateRoomMeta: async () => {},
+      subscribe: (_code, handlers) => {
+        emitter.status = (st) => handlers.onStatusChange(st);
+        handlers.onStatusChange('offline');
+        return () => {};
+      }
+    };
+
+    setScoreSyncAdapter(mockCloud);
+    const store = useScoreboardStore();
+    store.startNewSession({
+      title: '离线补发测试',
+      playerCount: 2,
+      playerNames: ['大云', '阿明']
+    });
+    await store.enableCloudRoom();
+
+    const [me, friend] = store.activeSession!.players;
+    // 断网期间给好友 +5 分
+    store.giveScore(me.id, friend.id, 5, '大云');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(pushedEvents.length).toBe(0);
+    expect(store.activeSession?.pendingEventIds?.length).toBe(1);
+
+    // 网络恢复，状态变为 live -> 自动补发离线流水
+    isOffline = false;
+    emitter.status?.('live');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(pushedEvents.length).toBe(1);
+    expect(store.activeSession?.pendingEventIds).toBeUndefined();
+  });
+
+  it('并发进房时按 player.id 无冲突合并玩家列表并自动回写并集自愈', async () => {
+    const localPlayers = [
+      { id: 'p_host', name: '房主', color: '#FFD233', active: true, avatarUrl: 'data:local' },
+      { id: 'p_a', name: '玩家A', color: '#5EEAD4', active: true }
+    ];
+    const remotePlayers = [
+      { id: 'p_host', name: '房主', color: '#FFD233', active: true },
+      { id: 'p_b', name: '玩家B', color: '#7CC4FF', active: true }
+    ];
+
+    const res = mergePlayers(localPlayers, remotePlayers);
+    expect(res.hasLocalOnlyPlayers).toBe(true);
+    expect(res.players.map((p) => p.id)).toEqual(['p_host', 'p_b', 'p_a']);
+    // 远端缺头像时保留本地头像
+    expect(res.players[0].avatarUrl).toBe('data:local');
+
+    // 验证 Store 收到远端缺失本地玩家的 meta 时，自动合并并回写云端
+    const updatedMetas: CloudRoomMeta[] = [];
+    const metaEmitter: { send?: (m: CloudRoomMeta) => void } = {};
+    const mockCloud: RoomSyncAdapter = {
+      name: 'mock-merge',
+      isConfigured: () => true,
+      createRoom: async (s) => ({
+        roomCode: 'MERGE1',
+        title: s.title,
+        initialScore: s.initialScore,
+        quickSteps: s.quickSteps,
+        players: s.players,
+        hostClientId: s.hostClientId,
+        updatedAt: Date.now()
+      }),
+      fetchRoom: async () => null,
+      pushEvents: async () => {},
+      updateRoomMeta: async (_code, meta) => {
+        updatedMetas.push(meta);
+      },
+      subscribe: (_code, handlers) => {
+        metaEmitter.send = (m) => handlers.onMetaUpdate(m);
+        handlers.onStatusChange('live');
+        return () => {};
+      }
+    };
+
+    setScoreSyncAdapter(mockCloud);
+    const store = useScoreboardStore();
+    store.startNewSession({ title: '并发进房', playerCount: 1, playerNames: ['房主'] });
+    await store.enableCloudRoom();
+    const hostPlayer = store.activeSession!.players[0];
+
+    // 本地加入玩家A
+    store.addPlayer('玩家A');
+    const beforeHealCalls = updatedMetas.length;
+
+    // 模拟另一台手机同时加入玩家B，推送了不含玩家A的旧快照
+    metaEmitter.send?.({
+      roomCode: 'MERGE1',
+      title: '并发进房',
+      initialScore: 0,
+      quickSteps: [1, 5, 10],
+      players: [hostPlayer, { id: 'p_b', name: '玩家B', color: '#7CC4FF', active: true }],
+      hostClientId: hostPlayer.clientId || '',
+      updatedAt: Date.now()
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // 最终本地同时保留房主、玩家B、玩家A，并触发了一次自愈回写
+    expect(store.activeSession?.players.length).toBe(3);
+    expect(updatedMetas.length).toBeGreaterThan(beforeHealCalls);
+    expect(updatedMetas[updatedMetas.length - 1].players.length).toBe(3);
   });
 });

@@ -108,6 +108,40 @@ function dedupeAndSortEvents(events) {
   return list.length > MAX_EVENTS_PER_ROOM ? list.slice(-MAX_EVENTS_PER_ROOM) : list;
 }
 
+function mergePlayersById(existingPlayers, incomingPlayers) {
+  const existingList = Array.isArray(existingPlayers) ? existingPlayers : [];
+  const incomingList = Array.isArray(incomingPlayers) ? incomingPlayers : [];
+  if (incomingList.length === 0) return existingList;
+  if (existingList.length === 0) return incomingList;
+
+  const existingById = new Map();
+  for (const p of existingList) {
+    if (p && p.id) existingById.set(p.id, p);
+  }
+
+  const merged = [];
+  const seen = new Set();
+  for (const p of incomingList) {
+    if (!p || !p.id || seen.has(p.id)) continue;
+    seen.add(p.id);
+    const prev = existingById.get(p.id);
+    merged.push(
+      prev
+        ? Object.assign({}, prev, p, {
+            avatarUrl: p.avatarUrl || prev.avatarUrl,
+            clientId: p.clientId || prev.clientId
+          })
+        : p
+    );
+  }
+  for (const p of existingList) {
+    if (!p || !p.id || seen.has(p.id)) continue;
+    seen.add(p.id);
+    merged.push(p);
+  }
+  return merged;
+}
+
 function toRoomMeta(doc) {
   return {
     roomCode: doc.room_code || doc._id,
@@ -256,9 +290,7 @@ exports.main = async (event) => {
           quick_steps: Array.isArray(inputMeta.quickSteps) && inputMeta.quickSteps.length
             ? inputMeta.quickSteps
             : (existing.quick_steps || [1, 5, 10]),
-          players: Array.isArray(inputMeta.players) && inputMeta.players.length
-            ? inputMeta.players
-            : (existing.players || []),
+          players: mergePlayersById(existing.players, inputMeta.players),
           host_client_id: String(inputMeta.hostClientId || existing.host_client_id || ''),
           updated_at: now,
           last_active_at: now,
@@ -353,9 +385,7 @@ exports.main = async (event) => {
         quick_steps: Array.isArray(inputMeta.quickSteps) && inputMeta.quickSteps.length
           ? inputMeta.quickSteps
           : (doc.quick_steps || [1, 5, 10]),
-        players: Array.isArray(inputMeta.players) && inputMeta.players.length
-          ? inputMeta.players
-          : (doc.players || []),
+        players: mergePlayersById(doc.players, inputMeta.players),
         host_client_id: String(inputMeta.hostClientId || doc.host_client_id || ''),
         updated_at: now,
         last_active_at: now

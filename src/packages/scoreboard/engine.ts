@@ -137,6 +137,50 @@ export function mergeEvents(localEvents: ScoreEvent[], remoteEvents: ScoreEvent[
   });
 }
 
+/**
+ * 按 player.id 无冲突合并玩家列表：
+ * - 删除玩家采用 tombstone（active: false）而非物理删除，因此仅存在于本地的玩家必然是并发新加入的玩家，不会被远端覆盖丢失
+ * - 远端缺少头像（如局域网 UDP 裁剪了大 base64）时自动保留本地头像
+ * - 返回 hasLocalOnlyPlayers 以便调用方在检测到远端遗漏本地新玩家时自动回写并集（自愈收敛）
+ */
+export function mergePlayers(
+  localPlayers: ScorePlayer[],
+  remotePlayers: ScorePlayer[]
+): { players: ScorePlayer[]; hasLocalOnlyPlayers: boolean } {
+  const localById = new Map<string, ScorePlayer>();
+  for (const lp of localPlayers) {
+    if (lp && lp.id) localById.set(lp.id, lp);
+  }
+
+  const merged: ScorePlayer[] = [];
+  const seenIds = new Set<string>();
+
+  for (const rp of remotePlayers) {
+    if (!rp || !rp.id || seenIds.has(rp.id)) continue;
+    seenIds.add(rp.id);
+    const lp = localById.get(rp.id);
+    if (lp) {
+      merged.push({
+        ...rp,
+        avatarUrl: rp.avatarUrl || lp.avatarUrl,
+        clientId: rp.clientId || lp.clientId
+      });
+    } else {
+      merged.push({ ...rp });
+    }
+  }
+
+  let hasLocalOnlyPlayers = false;
+  for (const lp of localPlayers) {
+    if (!lp || !lp.id || seenIds.has(lp.id)) continue;
+    seenIds.add(lp.id);
+    merged.push({ ...lp });
+    hasLocalOnlyPlayers = true;
+  }
+
+  return { players: merged, hasLocalOnlyPlayers };
+}
+
 export function describeEvent(event: ScoreEvent, playerMap: Record<string, ScorePlayer>): string {
   const getName = (id: string) => playerMap[id]?.name || '已移除玩家';
   const noteSuffix = event.note ? ` · ${event.note}` : '';

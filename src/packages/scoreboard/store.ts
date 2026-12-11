@@ -7,6 +7,7 @@ import {
   createSession,
   decodeSessionSnapshot,
   mergeEvents,
+  mergePlayers,
   MIN_PLAYERS,
   PLAYER_COLORS
 } from './engine';
@@ -99,6 +100,23 @@ let cloudSyncAdapter: RoomSyncAdapter = createCloudRouterAdapter();
 let lanSyncAdapter: RoomSyncAdapter = createLanUdpAdapter();
 let activeUnsubscribe: (() => void) | null = null;
 let subscribedKey: string | null = null;
+let flushingPending = false;
+let lastMetaSelfHealAt = 0;
+
+function markEventsPending(session: ScoreSession, eventIds: string[]) {
+  const set = new Set(session.pendingEventIds || []);
+  for (const id of eventIds) {
+    if (id) set.add(id);
+  }
+  session.pendingEventIds = Array.from(set);
+}
+
+function clearPendingEvents(session: ScoreSession, eventIds: string[]) {
+  if (!session.pendingEventIds || session.pendingEventIds.length === 0) return;
+  const doneSet = new Set(eventIds);
+  const next = session.pendingEventIds.filter((id) => !doneSet.has(id));
+  session.pendingEventIds = next.length > 0 ? next : undefined;
+}
 
 export function setScoreSyncAdapter(adapter: RoomSyncAdapter): void {
   cloudSyncAdapter = adapter;
@@ -120,20 +138,6 @@ function getAdapterForMode(mode: SyncMode): RoomSyncAdapter | null {
   if (mode === 'cloud') return cloudSyncAdapter;
   if (mode === 'lan') return lanSyncAdapter;
   return null;
-}
-
-function mergePlayersPreservingLocalAvatars(
-  localPlayers: ScoreSession['players'],
-  remotePlayers: ScoreSession['players']
-): ScoreSession['players'] {
-  const localById = new Map(localPlayers.map((p) => [p.id, p]));
-  return remotePlayers.map((rp) => {
-    const lp = localById.get(rp.id);
-    if (!rp.avatarUrl && lp?.avatarUrl) {
-      return { ...rp, avatarUrl: lp.avatarUrl };
-    }
-    return rp;
-  });
 }
 
 function sessionToMeta(session: ScoreSession): CloudRoomMeta {
@@ -256,14 +260,87 @@ export const useScoreboardStore = defineStore('scoreboard', {
       if (!session) return;
       session.events = mergeEvents(session.events, [event]);
       session.updatedAt = Date.now();
-      this.persist();
 
       const adapter = getAdapterForMode(session.syncMode);
-      if (adapter && session.roomCode && adapter.isConfigured()) {
+      const isOnlineMode = Boolean(adapter && session.roomCode && adapter.isConfigured());
+      if (isOnlineMode) {
+        // 先入本地离线待发队列（Outbox），推送成功后再移出；断网失败则保留待联网自动补发
+        markEventsPending(session, [event.id]);
+      }
+      this.persist();
+
+      if (isOnlineMode && adapter && session.roomCode) {
+        const targetSessionId = session.id;
+        const roomCode = session.roomCode;
         adapter.notifyLocalActivity?.();
-        void adapter.pushEvents(session.roomCode, [event]).catch((err: unknown) => {
-          this.syncError = err instanceof Error ? err.message : '同步失败，已保存在本地';
-        });
+        void adapter
+          .pushEvents(roomCode, [event])
+          .then(() => {
+            const cur = this.sessions.find((s) => s.id === targetSessionId);
+            if (!cur) return;
+            clearPendingEvents(cur, [event.id]);
+            this.syncError = '';
+            this.persist();
+          })
+          .catch((err: unknown) => {
+            this.syncError = err instanceof Error ? err.message : '断网暂存本地，联网后将自动补发';
+          });
+      }
+    },
+
+    /**
+     * 补发离线期间暂存在本地的待同步流水和未同步元信息（Outbox 自动重推）
+     */
+    async flushPendingOutbox(sessionId?: string): Promise<boolean> {
+      const targetId = sessionId || this.activeSessionId;
+      const session = targetId ? this.sessions.find((s) => s.id === targetId) : null;
+      if (!session || !session.roomCode || session.syncMode === 'local') return false;
+      const adapter = getAdapterForMode(session.syncMode);
+      if (!adapter || !adapter.isConfigured()) return false;
+      if (flushingPending) return false;
+
+      const pendingIdSet = new Set(session.pendingEventIds || []);
+      const pendingEvents =
+        pendingIdSet.size > 0 ? session.events.filter((e) => pendingIdSet.has(e.id)) : [];
+      const needMetaSync = Boolean(session.metaDirty);
+
+      if (pendingEvents.length === 0 && !needMetaSync) {
+        if (session.pendingEventIds && session.pendingEventIds.length > 0) {
+          session.pendingEventIds = undefined;
+          this.persist();
+        }
+        return false;
+      }
+
+      flushingPending = true;
+      let flushedAny = false;
+      try {
+        if (needMetaSync) {
+          await adapter.updateRoomMeta(session.roomCode, {
+            ...sessionToMeta(session),
+            updatedAt: Date.now()
+          });
+          session.metaDirty = undefined;
+          flushedAny = true;
+        }
+        if (pendingEvents.length > 0) {
+          await adapter.pushEvents(session.roomCode, pendingEvents);
+          clearPendingEvents(
+            session,
+            pendingEvents.map((e) => e.id)
+          );
+          flushedAny = true;
+        }
+        if (flushedAny) {
+          this.syncError = '';
+          this.persist();
+        }
+        return flushedAny;
+      } catch (err: unknown) {
+        this.syncError = err instanceof Error ? err.message : '离线补发失败，稍后自动重试';
+        return false;
+      } finally {
+        flushingPending = false;
       }
     },
 
@@ -363,14 +440,24 @@ export const useScoreboardStore = defineStore('scoreboard', {
       const adapter = getAdapterForMode(session.syncMode);
       if (!adapter || !adapter.isConfigured()) return;
 
+      const targetSessionId = session.id;
+      session.metaDirty = true;
+      this.persist();
+
       adapter.notifyLocalActivity?.();
       void adapter
         .updateRoomMeta(session.roomCode, {
           ...sessionToMeta(session),
           updatedAt: Date.now()
         })
+        .then(() => {
+          const cur = this.sessions.find((s) => s.id === targetSessionId);
+          if (!cur) return;
+          cur.metaDirty = undefined;
+          this.persist();
+        })
         .catch(() => {
-          // 保持本地更新不中断
+          // 保留 metaDirty=true，联网重连后由 flushPendingOutbox 自动补发
         });
     },
 
@@ -593,13 +680,23 @@ export const useScoreboardStore = defineStore('scoreboard', {
         existing.title = fetched.meta.title;
         existing.initialScore = fetched.meta.initialScore;
         existing.quickSteps = fetched.meta.quickSteps;
-        existing.players = mergePlayersPreservingLocalAvatars(existing.players, fetched.meta.players);
+        const mergedPlayersRes = mergePlayers(existing.players, fetched.meta.players);
+        existing.players = mergedPlayersRes.players;
+        if (mergedPlayersRes.hasLocalOnlyPlayers) {
+          existing.metaDirty = true;
+        }
+        // 已在远端出现的事件从待发队列清除
+        clearPendingEvents(
+          existing,
+          fetched.events.map((e) => e.id)
+        );
         existing.events = mergeEvents(existing.events, fetched.events);
         existing.syncMode = mode;
         existing.updatedAt = Date.now();
         this.activeSessionId = existing.id;
         this.persist();
         this.connectLiveSync();
+        void this.flushPendingOutbox(existing.id);
         return existing;
       }
 
@@ -759,16 +856,28 @@ export const useScoreboardStore = defineStore('scoreboard', {
 
       this.manualSyncing = true;
       try {
+        // 先补发本地离线未推的流水和玩家变更，再拉取远端最新状态
+        await this.flushPendingOutbox(session.id);
+
         if (adapter.triggerManualSync) {
           await adapter.triggerManualSync();
         } else {
           const fetched = await adapter.fetchRoom(session.roomCode);
           if (fetched) {
+            clearPendingEvents(
+              session,
+              fetched.events.map((e) => e.id)
+            );
             session.events = mergeEvents(session.events, fetched.events);
             session.title = fetched.meta.title;
             session.initialScore = fetched.meta.initialScore;
             session.quickSteps = fetched.meta.quickSteps;
-            session.players = fetched.meta.players;
+            const mergedPlayersRes = mergePlayers(session.players, fetched.meta.players);
+            session.players = mergedPlayersRes.players;
+            if (mergedPlayersRes.hasLocalOnlyPlayers) {
+              session.metaDirty = true;
+              void this.flushPendingOutbox(session.id);
+            }
             session.updatedAt = Math.max(session.updatedAt, fetched.meta.updatedAt);
             this.persist();
           }
@@ -813,8 +922,13 @@ export const useScoreboardStore = defineStore('scoreboard', {
           const cur = this.sessions.find((s) => s.id === targetSessionId);
           if (!cur) return;
           const prevLen = cur.events.length;
+          const prevPendingLen = cur.pendingEventIds?.length || 0;
+          clearPendingEvents(
+            cur,
+            remoteEvents.map((e) => e.id)
+          );
           cur.events = mergeEvents(cur.events, remoteEvents);
-          if (cur.events.length !== prevLen) {
+          if (cur.events.length !== prevLen || (cur.pendingEventIds?.length || 0) !== prevPendingLen) {
             cur.updatedAt = Date.now();
             this.persist();
           }
@@ -825,12 +939,28 @@ export const useScoreboardStore = defineStore('scoreboard', {
           cur.title = meta.title;
           cur.initialScore = meta.initialScore;
           cur.quickSteps = meta.quickSteps;
-          cur.players = mergePlayersPreservingLocalAvatars(cur.players, meta.players);
+          const mergedPlayersRes = mergePlayers(cur.players, meta.players);
+          cur.players = mergedPlayersRes.players;
           cur.updatedAt = Math.max(cur.updatedAt, meta.updatedAt);
+
+          // 并发进房自愈：若远端玩家列表丢掉了本机刚加入的新玩家，把合并后的并集回写云端收敛
+          if (mergedPlayersRes.hasLocalOnlyPlayers) {
+            cur.metaDirty = true;
+            this.persist();
+            const now = Date.now();
+            if (now - lastMetaSelfHealAt > 1500) {
+              lastMetaSelfHealAt = now;
+              void this.flushPendingOutbox(targetSessionId);
+            }
+            return;
+          }
           this.persist();
         },
         onStatusChange: (status) => {
           this.syncState = status;
+          if (status === 'live' || status === 'polling' || status === 'lan-live') {
+            void this.flushPendingOutbox(targetSessionId);
+          }
         },
         onPeerCountChange: (count) => {
           this.lanPeerCount = count;
@@ -844,6 +974,9 @@ export const useScoreboardStore = defineStore('scoreboard', {
           };
         }
       });
+
+      // 建连/切回前台时主动检查一次离线待发队列
+      void this.flushPendingOutbox(targetSessionId);
     },
 
     disconnectLiveSync() {
