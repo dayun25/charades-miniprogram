@@ -11,7 +11,6 @@
     <view class="ink-box setup-card">
       <view class="card-head">
         <text class="card-title">开一局新计分</text>
-        <text class="card-tip">无需选人数 · 好友进房自动加入</text>
       </view>
 
       <!-- 对局标题 -->
@@ -37,20 +36,20 @@
             <text class="host-name">
               {{ appStore.nickname && appStore.nickname !== '我' ? appStore.nickname : '点击获取微信头像和昵称' }}
             </text>
-            <text class="host-sub">开局后将展示你的微信信息，好友点分享卡片即可加入</text>
+            <text class="host-sub">开局后将展示你的微信信息</text>
             <!-- #endif -->
             <!-- #ifndef MP-WEIXIN -->
             <text class="host-name">
               {{ appStore.nickname && appStore.nickname !== '我' ? appStore.nickname : '点击设置你的玩家昵称' }}
             </text>
-            <text class="host-sub">开局后将展示你的昵称与头像，好友点分享链接即可加入</text>
+            <text class="host-sub">开局后将展示你的昵称与头像</text>
             <!-- #endif -->
           </view>
         </view>
         <text class="host-action">{{ appStore.hasWechatProfile ? '更换' : '获取 →' }}</text>
       </view>
 
-      <!-- 初始分与步长 -->
+      <!-- 初始分 -->
       <view class="advanced-row">
         <view class="adv-col">
           <text class="block-label">每人初始分</text>
@@ -71,20 +70,6 @@
               placeholder="自定义"
               @blur="onCustomInitBlur"
             />
-          </view>
-        </view>
-        <view class="adv-col">
-          <text class="block-label">快捷步长</text>
-          <view class="init-chips">
-            <view
-              v-for="preset in STEP_PRESETS"
-              :key="preset.label"
-              class="mini-chip"
-              :class="{ 'mini-chip-on': stepsKey === preset.label }"
-              @tap="onSelectSteps(preset.values)"
-            >
-              {{ preset.label }}
-            </view>
           </view>
         </view>
       </view>
