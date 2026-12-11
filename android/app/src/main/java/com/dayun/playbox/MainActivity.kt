@@ -165,7 +165,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         // no-op
     }
 
-    private fun setImmersive(fullscreen: Boolean) {
+    private fun applyFullscreenBars(fullscreen: Boolean) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -210,10 +210,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             runOnUiThread {
                 if (mode == "landscape") {
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    setImmersive(true)
+                    applyFullscreenBars(true)
                 } else {
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    setImmersive(false)
+                    applyFullscreenBars(false)
                 }
             }
         }
