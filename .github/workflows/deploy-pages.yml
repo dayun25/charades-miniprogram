@@ -129,6 +129,9 @@ jobs:
         with:
           path: "_old_site"
 
+      - name: Wait for Pages artifact indexing
+        run: sleep 4
+
       - name: Deploy legacy redirect to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
