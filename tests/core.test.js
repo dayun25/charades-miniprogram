@@ -125,6 +125,28 @@ test('体感翻转四态机：防抖、防连跳、回正解锁与方向反转',
   assert.strictEqual(inv.feed(-0.85, 120).event, 'correct');
 });
 
+test('自定义时长约束（15秒 ~ 10分钟）与倒计时格式化', () => {
+  assert.strictEqual(storage.clampDuration(5), 15);
+  assert.strictEqual(storage.clampDuration(600), 600);
+  assert.strictEqual(storage.clampDuration(999), 600);
+  assert.strictEqual(storage.clampDuration(NaN), 90);
+
+  const saved = storage.saveSettings({ duration: 720 });
+  assert.strictEqual(saved.duration, 600);
+  assert.strictEqual(storage.getSettings().duration, 600);
+
+  assert.strictEqual(deckUtil.formatTimerDisplay(9), '9s');
+  assert.strictEqual(deckUtil.formatTimerDisplay(59), '59s');
+  assert.strictEqual(deckUtil.formatTimerDisplay(60), '01:00');
+  assert.strictEqual(deckUtil.formatTimerDisplay(90), '01:30');
+  assert.strictEqual(deckUtil.formatTimerDisplay(600), '10:00');
+
+  assert.strictEqual(deckUtil.formatDurationLabel(45), '45秒');
+  assert.strictEqual(deckUtil.formatDurationLabel(120), '2分钟');
+  assert.strictEqual(deckUtil.formatDurationLabel(90), '1分30秒');
+  assert.strictEqual(deckUtil.formatDurationLabel(600), '10分钟');
+});
+
 test('本地 5 个 WAV 音效文件存在且格式头合法', () => {
   const audioDir = path.join(__dirname, '..', 'assets', 'audio');
   const files = ['countdown.wav', 'correct.wav', 'skip.wav', 'tick.wav', 'finish.wav'];

@@ -160,6 +160,32 @@ function getWordFontSizeVh(word) {
 }
 
 /**
+ * 格式化游戏页倒计时展示（>= 60秒显示 MM:SS，< 60秒显示 XXs）
+ * @param {number} sec
+ * @returns {string}
+ */
+function formatTimerDisplay(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  if (s < 60) return `${s}s`;
+  const min = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(min).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+/**
+ * 格式化设置页与准备页的时长标签（如 45秒 / 2分钟 / 1分30秒 / 10分钟）
+ * @param {number} sec
+ * @returns {string}
+ */
+function formatDurationLabel(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  if (s < 60) return `${s}秒`;
+  const min = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem === 0 ? `${min}分钟` : `${min}分${rem}秒`;
+}
+
+/**
  * 根据得分返回聚会称号评语
  * @param {number} correctCount
  * @param {number} totalCount
@@ -190,5 +216,7 @@ module.exports = {
   drawNextWord,
   getWordFontSizeRpx,
   getWordFontSizeVh,
+  formatTimerDisplay,
+  formatDurationLabel,
   getScoreBadge
 };

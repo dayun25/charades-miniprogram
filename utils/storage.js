@@ -75,12 +75,28 @@ function writeStorage(key, value) {
   }
 }
 
+const MIN_DURATION_SEC = 15;
+const MAX_DURATION_SEC = 600;
+
+/**
+ * 约束每局时长到合法区间（15秒 ~ 10分钟）
+ * @param {number} sec
+ * @returns {number}
+ */
+function clampDuration(sec) {
+  const num = Math.round(Number(sec));
+  if (!Number.isFinite(num)) return DEFAULT_SETTINGS.duration;
+  return Math.max(MIN_DURATION_SEC, Math.min(MAX_DURATION_SEC, num));
+}
+
 /**
  * @returns {GameSettings}
  */
 function getSettings() {
   const saved = readStorage(STORAGE_KEYS.SETTINGS, null);
-  return Object.assign({}, DEFAULT_SETTINGS, saved || {});
+  const merged = Object.assign({}, DEFAULT_SETTINGS, saved || {});
+  merged.duration = clampDuration(merged.duration);
+  return merged;
 }
 
 /**
@@ -89,6 +105,7 @@ function getSettings() {
  */
 function saveSettings(patch) {
   const next = Object.assign({}, getSettings(), patch);
+  next.duration = clampDuration(next.duration);
   writeStorage(STORAGE_KEYS.SETTINGS, next);
   return next;
 }
@@ -176,7 +193,10 @@ function clearDeckProgress(deckId) {
 
 module.exports = {
   DEFAULT_SETTINGS,
+  MIN_DURATION_SEC,
+  MAX_DURATION_SEC,
   STORAGE_KEYS,
+  clampDuration,
   getSettings,
   saveSettings,
   getCustomDecks,

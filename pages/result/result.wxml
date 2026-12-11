@@ -1,50 +1,54 @@
-<view class="result-page safe-bottom">
-  <!-- 战绩主卡片 -->
-  <view class="score-hero">
-    <view class="badge-pill">{{badgeTitle}}</view>
-    <text class="score-big">{{correctCount}}</text>
-    <text class="score-unit">答对题数</text>
-    <text class="score-meta">{{deckTitle}} · 共 {{totalCount}} 题 · 跳过 {{skipCount}} 题 · 正确率 {{accuracy}}%</text>
-    <text class="badge-desc">{{badgeDesc}}</text>
-  </view>
+<view class="result-shell">
+  <!-- 左侧固定战绩汇总与操作区 -->
+  <view class="res-left">
+    <view class="score-hero">
+      <view class="badge-pill">{{badgeTitle}}</view>
+      <text class="score-big">{{correctCount}}</text>
+      <text class="score-meta">{{deckTitle}} · 共 {{totalCount}} 题 · 正确率 {{accuracy}}%</text>
+      <text class="badge-desc">{{badgeDesc}}</text>
+    </view>
 
-  <!-- 词条复盘与纠错列表 -->
-  <view class="review-header">
-    <text class="review-title">本局词条复盘</text>
-    <text class="review-tip">点词条可纠错 ⇄</text>
-  </view>
-
-  <view wx:if="{{records.length === 0}}" class="ink-box empty-records">
-    <text class="empty-text">本局还没有判定过词条，再来一局热热身吧！</text>
-  </view>
-
-  <view wx:else class="review-list">
-    <view
-      wx:for="{{records}}"
-      wx:key="index"
-      class="review-row"
-      hover-class="row-hover"
-      data-index="{{index}}"
-      bindtap="onToggleRecord"
-    >
-      <view class="row-left">
-        <text class="row-num">{{index + 1}}</text>
-        <text class="row-word">{{item.word}}</text>
+    <view class="actions-wrap">
+      <view class="action-row">
+        <view class="ink-btn btn-back" hover-class="ink-btn-hover" bindtap="onBackHome">换词库</view>
+        <view class="ink-btn ink-btn-primary btn-again" hover-class="ink-btn-hover" bindtap="onPlayAgain">再来一局</view>
       </view>
-      <view class="status-tag {{item.correct ? 'tag-ok' : 'tag-skip'}}">
-        {{item.correct ? '✓ 答对' : '✕ 跳过'}}
-      </view>
+      <button class="ink-btn ink-btn-yellow btn-share" hover-class="ink-btn-hover" open-type="share">
+        📣 晒战绩邀请好友来猜
+      </button>
     </view>
   </view>
 
-  <!-- 底部操作区 -->
-  <view class="actions-wrap">
-    <view class="action-row">
-      <view class="ink-btn btn-back" hover-class="ink-btn-hover" bindtap="onBackHome">换个词库</view>
-      <view class="ink-btn ink-btn-primary btn-again" hover-class="ink-btn-hover" bindtap="onPlayAgain">再来一局（不重题）</view>
+  <!-- 右侧可滚动 2 列词条纠错复盘墙 -->
+  <view class="res-right">
+    <view class="review-header">
+      <text class="review-title">本局词条复盘</text>
+      <text class="review-tip">点词条可纠错 ⇄</text>
     </view>
-    <button class="ink-btn ink-btn-yellow btn-share" hover-class="ink-btn-hover" open-type="share">
-      📣 晒战绩邀请好友来猜
-    </button>
+
+    <view wx:if="{{records.length === 0}}" class="ink-box empty-records">
+      <text class="empty-text">本局还没有判定过词条，再来一局热热身吧！</text>
+    </view>
+
+    <scroll-view wx:else class="review-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+      <view class="review-grid">
+        <view
+          wx:for="{{records}}"
+          wx:key="index"
+          class="review-row"
+          hover-class="row-hover"
+          data-index="{{index}}"
+          bindtap="onToggleRecord"
+        >
+          <view class="row-left">
+            <text class="row-num">{{index + 1}}</text>
+            <text class="row-word">{{item.word}}</text>
+          </view>
+          <view class="status-tag {{item.correct ? 'tag-ok' : 'tag-skip'}}">
+            {{item.correct ? '✓ 答对' : '✕ 跳过'}}
+          </view>
+        </view>
+      </view>
+    </scroll-view>
   </view>
 </view>

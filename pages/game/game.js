@@ -10,12 +10,15 @@ Page({
     deckId: '',
     deckTitle: '',
     duration: 90,
+    durationLabel: '1分30秒',
     controlMode: 'tilt',
     phase: 'ready', // ready | countdown | playing | paused
     countdownValue: 3,
     timeLeft: 90,
+    timeDisplay: '01:30',
     currentWord: '',
     wordFontSizeVh: 22,
+    wordFontSizeVw: 16,
     correctCount: 0,
     feedbackType: '', // '' | 'correct' | 'skip'
     waitingReturn: false,
@@ -58,7 +61,9 @@ Page({
       deckId: deck.id,
       deckTitle: deck.title,
       duration: this.settings.duration,
+      durationLabel: deckUtil.formatDurationLabel(this.settings.duration),
       timeLeft: this.settings.duration,
+      timeDisplay: deckUtil.formatTimerDisplay(this.settings.duration),
       controlMode: this.settings.controlMode
     });
 
@@ -189,6 +194,7 @@ Page({
     this.setData({
       phase: 'playing',
       timeLeft: this.settings.duration,
+      timeDisplay: deckUtil.formatTimerDisplay(this.settings.duration),
       correctCount: 0,
       feedbackType: '',
       waitingReturn: false
@@ -203,11 +209,14 @@ Page({
       if (this.data.phase !== 'playing') return;
       const nextTime = this.data.timeLeft - 1;
       if (nextTime <= 0) {
-        this.setData({ timeLeft: 0 });
+        this.setData({ timeLeft: 0, timeDisplay: '0s' });
         this.finishRound();
         return;
       }
-      this.setData({ timeLeft: nextTime });
+      this.setData({
+        timeLeft: nextTime,
+        timeDisplay: deckUtil.formatTimerDisplay(nextTime)
+      });
       if (nextTime <= 10) {
         audio.playSound('tick', this.settings.soundEnabled);
       }
@@ -216,9 +225,12 @@ Page({
 
   drawAndShowWord() {
     const picked = deckUtil.drawNextWord(this.data.deckId, this.deckWords);
+    const len = Math.max(2, (picked.word || '').length);
+    const wordFontSizeVw = Math.min(20, Math.floor(78 / len));
     this.setData({
       currentWord: picked.word,
       wordFontSizeVh: deckUtil.getWordFontSizeVh(picked.word),
+      wordFontSizeVw,
       feedbackType: '',
       waitingReturn: false
     });
@@ -312,6 +324,7 @@ Page({
     this.setData({
       phase: 'ready',
       timeLeft: this.settings.duration,
+      timeDisplay: deckUtil.formatTimerDisplay(this.settings.duration),
       correctCount: 0,
       feedbackType: '',
       waitingReturn: false

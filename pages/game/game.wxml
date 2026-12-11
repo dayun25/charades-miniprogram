@@ -3,7 +3,7 @@
   <view wx:if="{{phase === 'ready'}}" class="ready-stage" bindtap="onStartCountdown">
     <view class="ready-top">
       <view class="ghost-btn" catchtap="onExitGame">← 返回</view>
-      <view class="deck-pill">{{deckTitle}} · {{duration}}秒</view>
+      <view class="deck-pill">{{deckTitle}} · {{durationLabel}}</view>
     </view>
 
     <view class="ready-center">
@@ -37,7 +37,7 @@
         <view class="pause-chip" catchtap="onPause">❚❚ 暂停</view>
         <view class="score-chip">{{deckTitle}} · 答对 {{correctCount}}</view>
       </view>
-      <view class="timer-pill {{timeLeft <= 10 ? 'timer-urgent' : ''}}">{{timeLeft}}s</view>
+      <view class="timer-pill {{timeLeft <= 10 ? 'timer-urgent' : ''}}">{{timeDisplay}}</view>
       <view class="hud-spacer"></view>
     </view>
 
@@ -52,7 +52,7 @@
         <text class="feedback-sub">{{waitingReturn ? '请将手机回正出下一题' : '马上切下一题'}}</text>
       </block>
       <block wx:else>
-        <text class="word-main" style="font-size: {{wordFontSizeVh}}vh;">{{currentWord}}</text>
+        <text class="word-main" style="font-size: min({{wordFontSizeVh}}vh, {{wordFontSizeVw}}vw);">{{currentWord}}</text>
       </block>
     </view>
 
@@ -67,7 +67,7 @@
     <view wx:if="{{phase === 'paused'}}" class="pause-mask" catchtap="noop">
       <view class="pause-card">
         <text class="pause-title">游戏已暂停</text>
-        <text class="pause-meta">剩余 {{timeLeft}} 秒 · 已答对 {{correctCount}} 题</text>
+        <text class="pause-meta">剩余 {{timeDisplay}} · 已答对 {{correctCount}} 题</text>
         <view class="pause-btns">
           <view class="p-btn p-btn-green" bindtap="onResume">继续游戏</view>
           <view class="p-btn p-btn-yellow" bindtap="onRestart">重开本局</view>

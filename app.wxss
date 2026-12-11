@@ -1,4 +1,4 @@
-/* 《比划词卡》全局实体桌游卡牌风样式系统 */
+/* 《比划词卡》全局全横屏实体桌游卡牌风样式系统 */
 
 page {
   --bg-paper: #FFFBF0;
@@ -11,6 +11,9 @@ page {
   --accent-red: #FF4D4F;
   --stage-indigo: #1B2468;
 
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
   background-color: var(--bg-paper);
   color: var(--ink);
   font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -34,18 +37,18 @@ button::after {
 
 .ink-box {
   background-color: var(--bg-card);
-  border: 4rpx solid var(--ink);
-  border-radius: 28rpx;
-  box-shadow: 0 8rpx 0 var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 0 3px 0 var(--ink);
 }
 
 .ink-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 4rpx solid var(--ink);
-  border-radius: 24rpx;
-  box-shadow: 0 6rpx 0 var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 0 3px 0 var(--ink);
   font-weight: 800;
   color: var(--ink);
   background-color: var(--bg-card);
@@ -53,8 +56,8 @@ button::after {
 }
 
 .ink-btn-hover {
-  transform: translateY(4rpx);
-  box-shadow: 0 2rpx 0 var(--ink);
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink) !important;
 }
 
 .ink-btn-primary {
@@ -70,8 +73,4 @@ button::after {
 .ink-btn-danger {
   background-color: #FFE4E6;
   color: #BE123C;
-}
-
-.safe-bottom {
-  padding-bottom: calc(32rpx + env(safe-area-inset-bottom));
 }

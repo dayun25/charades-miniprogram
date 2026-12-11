@@ -1,102 +1,103 @@
-<view class="custom-page safe-bottom">
-  <!-- 列表模式 -->
-  <block wx:if="{{!editing}}">
-    <view class="privacy-note">
-      🔒 所有自定义词包仅保存在你的手机本地，不上传服务器、不公开展示。
+<view class="custom-shell">
+  <!-- 左侧词包导航栏 -->
+  <view class="cus-left">
+    <view class="left-top">
+      <view class="back-chip" hover-class="ink-btn-hover" bindtap="onBackHome">← 首页</view>
+      <text class="left-title">自定义词包</text>
     </view>
 
-    <view class="ink-btn ink-btn-yellow create-btn" hover-class="ink-btn-hover" bindtap="onStartCreate">
-      ＋ 新建自定义词包
+    <view class="ink-btn ink-btn-yellow new-btn" hover-class="ink-btn-hover" bindtap="onStartCreate">
+      ＋ 新建词包
     </view>
 
-    <view wx:if="{{decks.length === 0}}" class="ink-box empty-card">
-      <text class="empty-emoji">📝</text>
-      <text class="empty-title">还没有自定义词包</text>
-      <text class="empty-desc">可以把朋友间的内部梗、公司黑话、家庭专有词做成专属词包！</text>
-      <view class="ink-btn empty-demo-btn" hover-class="ink-btn-hover" bindtap="onCreateDemo">
-        生成一份示例词包试试
+    <scroll-view class="deck-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+      <view wx:if="{{decks.length === 0}}" class="empty-box">
+        <text class="empty-txt">还没有词包</text>
+        <view class="ink-btn demo-btn" hover-class="ink-btn-hover" bindtap="onCreateDemo">一键生成示例</view>
       </view>
-    </view>
 
-    <view wx:else class="deck-list">
-      <view wx:for="{{decks}}" wx:key="id" class="ink-box deck-item">
-        <view class="deck-item-top">
-          <view class="deck-badge" style="background-color: {{item.color}};">{{item.emoji}}</view>
-          <view class="deck-item-info">
-            <text class="deck-item-title">{{item.title}}</text>
-            <text class="deck-item-meta">共 {{item.words.length}} 个词条</text>
+      <view wx:else class="deck-list">
+        <view
+          wx:for="{{decks}}"
+          wx:key="id"
+          class="deck-item {{form.id === item.id ? 'deck-item-active' : ''}}"
+          data-id="{{item.id}}"
+          bindtap="onSelectDeck"
+        >
+          <view class="item-badge" style="background-color: {{item.color}};">{{item.emoji}}</view>
+          <view class="item-meta">
+            <text class="item-name">{{item.title}}</text>
+            <text class="item-count">{{item.words.length}} 个词条</text>
           </view>
         </view>
-        <view class="deck-preview-words">{{item.previewText}}</view>
-        <view class="deck-item-actions">
-          <view class="ink-btn ink-btn-primary item-btn-play" hover-class="ink-btn-hover" data-id="{{item.id}}" bindtap="onPlayDeck">直接开玩</view>
-          <view class="ink-btn item-btn-small" hover-class="ink-btn-hover" data-id="{{item.id}}" bindtap="onEditDeck">编辑</view>
-          <view class="ink-btn ink-btn-danger item-btn-small" hover-class="ink-btn-hover" data-id="{{item.id}}" bindtap="onDeleteDeck">删除</view>
-        </view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 右侧实时编辑区（右侧顶部留白避开微信胶囊） -->
+  <view class="ink-box cus-right">
+    <view class="editor-top">
+      <view class="emoji-trigger" style="background-color: {{form.color}};" bindtap="onCycleStyle">
+        {{form.emoji}}
+      </view>
+      <input
+        class="title-input"
+        placeholder="给词包起个名字（如：好友内部梗）"
+        maxlength="14"
+        value="{{form.title}}"
+        bindinput="onTitleInput"
+      />
+      <view class="style-hint" bindtap="onCycleStyle">换配色</view>
+    </view>
+
+    <!-- 快捷图标与颜色条 -->
+    <view class="style-strip">
+      <view class="strip-group">
+        <view
+          wx:for="{{emojiOptions}}"
+          wx:key="*this"
+          class="mini-dot {{form.emoji === item ? 'dot-on' : ''}}"
+          data-emoji="{{item}}"
+          bindtap="onPickEmoji"
+        >{{item}}</view>
+      </view>
+      <view class="strip-group">
+        <view
+          wx:for="{{colorOptions}}"
+          wx:key="*this"
+          class="mini-dot {{form.color === item ? 'dot-on' : ''}}"
+          style="background-color: {{item}};"
+          data-color="{{item}}"
+          bindtap="onPickColor"
+        ></view>
       </view>
     </view>
-  </block>
 
-  <!-- 编辑/新建模式 -->
-  <block wx:else>
-    <view class="ink-box editor-card">
-      <text class="editor-heading">{{form.id ? '编辑词包' : '新建词包'}}</text>
+    <!-- 批量词条编辑框 -->
+    <textarea
+      class="words-area"
+      placeholder="每行一个词，或粘贴逗号/顿号分隔文本（自动清理序号并去重）&#10;例如：迟到王、抢麦麦霸、拍照闭眼、点菜困难症"
+      maxlength="4000"
+      value="{{form.rawWords}}"
+      bindinput="onWordsInput"
+    />
 
-      <view class="field-group">
-        <text class="field-label">词包名称（最多 14 字）</text>
-        <input
-          class="field-input"
-          placeholder="例如：寝室内部梗、年终团建专场"
-          maxlength="14"
-          value="{{form.title}}"
-          bindinput="onTitleInput"
-        />
+    <!-- 底部状态与操作按钮 -->
+    <view class="editor-footer">
+      <view class="stat-wrap">
+        <text class="stat-main">已识别 {{parsedCount}} 词</text>
+        <text class="stat-sub">{{duplicateCount > 0 ? '已去重 ' + duplicateCount + ' 词' : '仅存手机本地'}}</text>
       </view>
-
-      <view class="field-group">
-        <text class="field-label">选择封面图标与颜色</text>
-        <view class="picker-row">
-          <view
-            wx:for="{{emojiOptions}}"
-            wx:key="*this"
-            class="emoji-dot {{form.emoji === item ? 'picker-selected' : ''}}"
-            data-emoji="{{item}}"
-            bindtap="onPickEmoji"
-          >{{item}}</view>
-        </view>
-        <view class="picker-row">
-          <view
-            wx:for="{{colorOptions}}"
-            wx:key="*this"
-            class="color-dot {{form.color === item ? 'picker-selected' : ''}}"
-            style="background-color: {{item}};"
-            data-color="{{item}}"
-            bindtap="onPickColor"
-          ></view>
-        </view>
-      </view>
-
-      <view class="field-group">
-        <view class="field-label-row">
-          <text class="field-label">词条内容（支持粘贴批量导入）</text>
-          <text class="parse-stat">已识别 {{parsedCount}} 词</text>
-        </view>
-        <textarea
-          class="field-textarea"
-          placeholder="每行一个词，或用逗号、顿号分隔，例如：&#10;老板画大饼&#10;早起失败，点奶茶，加班到天亮"
-          maxlength="4000"
-          auto-height
-          value="{{form.rawWords}}"
-          bindinput="onWordsInput"
-        />
-        <text wx:if="{{duplicateCount > 0}}" class="parse-hint">已自动过滤 {{duplicateCount}} 个重复词条</text>
-        <text wx:else class="parse-hint">至少输入 3 个词条；单个词条建议 2~8 字方便队友远看</text>
-      </view>
-
-      <view class="editor-actions">
-        <view class="ink-btn editor-cancel" hover-class="ink-btn-hover" bindtap="onCancelEdit">取消</view>
-        <view class="ink-btn ink-btn-primary editor-save" hover-class="ink-btn-hover" bindtap="onSaveDeck">保存词包</view>
+      <view class="footer-btns">
+        <view
+          wx:if="{{form.id}}"
+          class="ink-btn ink-btn-danger f-btn-del"
+          hover-class="ink-btn-hover"
+          bindtap="onDeleteCurrent"
+        >删除</view>
+        <view class="ink-btn f-btn-save" hover-class="ink-btn-hover" bindtap="onSaveDeck">保存</view>
+        <view class="ink-btn ink-btn-primary f-btn-play" hover-class="ink-btn-hover" bindtap="onSaveAndPlay">保存并开玩</view>
       </view>
     </view>
-  </block>
+  </view>
 </view>

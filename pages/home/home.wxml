@@ -1,157 +1,210 @@
-<view class="home-page safe-bottom">
-  <!-- 顶部品牌栏 -->
-  <view class="hero-bar">
-    <view class="brand-wrap">
-      <text class="brand-title">比划词卡</text>
-      <text class="brand-sub">举头顶 · 线下聚会破冰</text>
+<view class="home-shell">
+  <!-- 左侧固定控制面板 -->
+  <view class="ink-box left-panel">
+    <view class="brand-row">
+      <view class="brand-left">
+        <text class="brand-title">比划词卡</text>
+        <text class="brand-sub">全程横屏 · 聚会破冰</text>
+      </view>
+      <view class="rule-mini" hover-class="ink-btn-hover" bindtap="openRules">玩法</view>
     </view>
-    <view class="rule-chip" hover-class="ink-btn-hover" bindtap="openRules">玩法说明</view>
-  </view>
 
-  <!-- 对局设置卡片 -->
-  <view class="ink-box config-card">
-    <view class="config-row">
-      <text class="config-label">每局时长</text>
-      <view class="pill-group">
+    <!-- 每局时长 -->
+    <view class="cfg-block">
+      <view class="cfg-head">
+        <text class="cfg-label">每局时长</text>
+        <text class="cfg-val">{{durationLabel}}</text>
+      </view>
+      <view class="pill-grid-2">
         <view
-          wx:for="{{durationOptions}}"
-          wx:key="*this"
-          class="mini-pill {{settings.duration === item ? 'mini-pill-on' : ''}}"
-          data-sec="{{item}}"
+          wx:for="{{presetDurations}}"
+          wx:key="sec"
+          class="chip-btn {{!isCustomDuration && settings.duration === item.sec ? 'chip-on' : ''}}"
+          data-sec="{{item.sec}}"
           bindtap="onSelectDuration"
-        >{{item}}秒</view>
+        >{{item.label}}</view>
+        <view
+          class="chip-btn {{isCustomDuration ? 'chip-custom-on' : ''}}"
+          bindtap="onOpenCustomDuration"
+        >⏱ {{isCustomDuration ? durationLabel : '自定义'}}</view>
       </view>
     </view>
 
-    <view class="config-row">
-      <text class="config-label">判定方式</text>
-      <view class="pill-group">
+    <!-- 判定方式与反馈开关 -->
+    <view class="cfg-block">
+      <view class="cfg-head">
+        <text class="cfg-label">判定与反馈</text>
+      </view>
+      <view class="pill-grid-2">
         <view
-          class="mini-pill {{settings.controlMode === 'tilt' ? 'mini-pill-on' : ''}}"
+          class="chip-btn {{settings.controlMode === 'tilt' ? 'chip-on' : ''}}"
           data-mode="tilt"
           bindtap="onSelectMode"
         >体感翻转</view>
         <view
-          class="mini-pill {{settings.controlMode === 'touch' ? 'mini-pill-on' : ''}}"
+          class="chip-btn {{settings.controlMode === 'touch' ? 'chip-on' : ''}}"
           data-mode="touch"
           bindtap="onSelectMode"
         >纯触屏</view>
       </view>
+      <view class="toggle-row">
+        <view
+          class="mini-t {{settings.soundEnabled ? 'mini-t-on' : ''}}"
+          bindtap="onToggleSound"
+        >🔊 音效</view>
+        <view
+          class="mini-t {{settings.vibrateEnabled ? 'mini-t-on' : ''}}"
+          bindtap="onToggleVibrate"
+        >📳 震动</view>
+        <view
+          wx:if="{{settings.controlMode === 'tilt'}}"
+          class="mini-t {{settings.invertTilt ? 'mini-t-warn' : ''}}"
+          bindtap="onToggleInvert"
+        >⇄ {{settings.invertTilt ? '反转' : '默认'}}</view>
+      </view>
     </view>
 
-    <view class="toggle-row">
-      <view
-        class="toggle-chip {{settings.soundEnabled ? 'toggle-chip-on' : ''}}"
-        bindtap="onToggleSound"
-      >🔊 音效{{settings.soundEnabled ? '开' : '关'}}</view>
-      <view
-        class="toggle-chip {{settings.vibrateEnabled ? 'toggle-chip-on' : ''}}"
-        bindtap="onToggleVibrate"
-      >📳 震动{{settings.vibrateEnabled ? '开' : '关'}}</view>
-      <view
-        wx:if="{{settings.controlMode === 'tilt'}}"
-        class="toggle-chip {{settings.invertTilt ? 'toggle-chip-warn' : ''}}"
-        bindtap="onToggleInvert"
-      >⇄ 翻转{{settings.invertTilt ? '已反转' : '默认'}}</view>
+    <!-- 底部自定义词包入口 -->
+    <view class="custom-cta" hover-class="tile-hover" bindtap="onOpenCustom">
+      <text class="custom-cta-text">＋ 自定义词包</text>
+      <text class="custom-cta-badge">{{customDecks.length}} 个</text>
     </view>
   </view>
 
-  <!-- 随机大乱斗通栏卡 -->
-  <view
-    class="mix-banner"
-    style="background-color: {{mixDeck.color}};"
-    hover-class="tile-hover"
-    data-id="{{mixDeck.id}}"
-    bindtap="onStartDeck"
-  >
-    <view class="mix-left">
-      <text class="mix-emoji">{{mixDeck.emoji}}</text>
+  <!-- 右侧词库选关墙 -->
+  <scroll-view class="right-panel" scroll-y enhanced show-scrollbar="{{false}}">
+    <!-- 顶部随机大乱斗通栏（右侧留白避开微信胶囊） -->
+    <view
+      class="mix-strip"
+      style="background-color: {{mixDeck.color}};"
+      hover-class="tile-hover"
+      data-id="{{mixDeck.id}}"
+      bindtap="onStartDeck"
+    >
       <view class="mix-info">
-        <text class="mix-title">{{mixDeck.title}}</text>
-        <text class="mix-sub">{{mixDeck.subtitle}} · 共 {{mixDeck.words.length}} 词</text>
+        <text class="mix-title">{{mixDeck.emoji}} {{mixDeck.title}}</text>
+        <text class="mix-sub">{{mixDeck.words.length}} 词 · 全部内置随机混洗</text>
+      </view>
+      <view class="mix-go">开玩</view>
+    </view>
+
+    <!-- 3x2 内置词库卡片墙 -->
+    <view class="deck-grid-3">
+      <view
+        wx:for="{{builtinDecks}}"
+        wx:key="id"
+        class="deck-tile"
+        style="background-color: {{item.color}};"
+        hover-class="tile-hover"
+        data-id="{{item.id}}"
+        bindtap="onStartDeck"
+      >
+        <text class="deck-emoji">{{item.emoji}}</text>
+        <view class="deck-text">
+          <text class="deck-title">{{item.title}}</text>
+          <text class="deck-meta">{{item.words.length}} 词 · {{item.subtitle}}</text>
+        </view>
       </view>
     </view>
-    <view class="mix-go">开玩</view>
-  </view>
 
-  <!-- 内置分类词库网格 -->
-  <view class="section-head">
-    <text class="section-title">内置主题词库</text>
-    <text class="section-tip">点击卡片直接进入横屏准备</text>
-  </view>
+    <!-- 我的自定义词包快捷区 -->
+    <block wx:if="{{customDecks.length > 0}}">
+      <view class="sub-head">
+        <text class="sub-title">我的自定义词包</text>
+        <text class="sub-tip">仅存本地 · 点击开玩</text>
+      </view>
+      <view class="deck-grid-3 custom-grid">
+        <view
+          wx:for="{{customDecks}}"
+          wx:key="id"
+          class="deck-tile"
+          style="background-color: {{item.color}};"
+          hover-class="tile-hover"
+          data-id="{{item.id}}"
+          bindtap="onStartDeck"
+        >
+          <text class="deck-emoji">{{item.emoji}}</text>
+          <view class="deck-text">
+            <text class="deck-title">{{item.title}}</text>
+            <text class="deck-meta">{{item.words.length}} 词 · 自定义</text>
+          </view>
+        </view>
+      </view>
+    </block>
+  </scroll-view>
 
-  <view class="deck-grid">
-    <view
-      wx:for="{{builtinDecks}}"
-      wx:key="id"
-      class="deck-tile"
-      style="background-color: {{item.color}};"
-      hover-class="tile-hover"
-      data-id="{{item.id}}"
-      bindtap="onStartDeck"
-    >
-      <text class="deck-emoji">{{item.emoji}}</text>
-      <text class="deck-title">{{item.title}}</text>
-      <text class="deck-meta">{{item.words.length}} 词 · {{item.subtitle}}</text>
+  <!-- 自定义时长浮层（15秒 ~ 10分钟） -->
+  <view wx:if="{{showCustomDuration}}" class="modal-mask" bindtap="onCloseCustomDuration">
+    <view class="ink-box dur-card" catchtap="noop">
+      <view class="dur-head">
+        <text class="dur-title">自定义每局时长</text>
+        <text class="dur-range">支持 15秒 ~ 10分钟</text>
+      </view>
+
+      <view class="dur-stepper">
+        <view class="ink-btn step-btn" hover-class="ink-btn-hover" bindtap="onStepMinus">-15秒</view>
+        <view class="dur-readout">
+          <text class="dur-big">{{draftTimerDisplay}}</text>
+          <text class="dur-label-sub">{{draftDurationLabel}}</text>
+        </view>
+        <view class="ink-btn step-btn" hover-class="ink-btn-hover" bindtap="onStepPlus">+15秒</view>
+      </view>
+
+      <slider
+        class="dur-slider"
+        min="15"
+        max="600"
+        step="15"
+        value="{{draftDuration}}"
+        activeColor="#1A1A2E"
+        backgroundColor="#E6E1D4"
+        block-size="22"
+        block-color="#FFD233"
+        bindchanging="onDurationSlider"
+        bindchange="onDurationSlider"
+      />
+
+      <view class="quick-presets">
+        <view
+          wx:for="{{customQuickPresets}}"
+          wx:key="sec"
+          class="preset-pill {{draftDuration === item.sec ? 'preset-pill-on' : ''}}"
+          data-sec="{{item.sec}}"
+          bindtap="onPickDraftPreset"
+        >{{item.label}}</view>
+      </view>
+
+      <view class="dur-actions">
+        <view class="ink-btn dur-btn-cancel" hover-class="ink-btn-hover" bindtap="onCloseCustomDuration">取消</view>
+        <view class="ink-btn ink-btn-primary dur-btn-ok" hover-class="ink-btn-hover" bindtap="onConfirmCustomDuration">确定使用</view>
+      </view>
     </view>
   </view>
 
-  <!-- 我的自定义词库 -->
-  <view class="section-head">
-    <text class="section-title">我的自定义词包</text>
-    <text class="section-tip">仅存本地 · 适合好友内部梗</text>
-  </view>
-
-  <view class="custom-entry" hover-class="tile-hover" bindtap="onOpenCustom">
-    <view class="custom-entry-left">
-      <text class="custom-entry-title">＋ 新建 / 管理自定义词包</text>
-      <text class="custom-entry-sub">支持从聊天记录批量粘贴词条，自动去重</text>
-    </view>
-    <view class="custom-count-badge">{{customDecks.length}} 个</view>
-  </view>
-
-  <view wx:if="{{customDecks.length > 0}}" class="deck-grid custom-grid">
-    <view
-      wx:for="{{customDecks}}"
-      wx:key="id"
-      class="deck-tile"
-      style="background-color: {{item.color}};"
-      hover-class="tile-hover"
-      data-id="{{item.id}}"
-      bindtap="onStartDeck"
-    >
-      <text class="deck-emoji">{{item.emoji}}</text>
-      <text class="deck-title">{{item.title}}</text>
-      <text class="deck-meta">{{item.words.length}} 词 · 自定义</text>
-    </view>
-  </view>
-
-  <!-- 玩法说明弹窗 -->
+  <!-- 玩法说明弹窗（横屏 3 列卡片） -->
   <view wx:if="{{showRules}}" class="modal-mask" bindtap="closeRules">
-    <view class="ink-box modal-card" catchtap="noop">
-      <text class="modal-title">怎么玩「比划词卡」？</text>
-      <view class="rule-step">
-        <text class="step-badge">1</text>
-        <view class="step-body">
-          <text class="step-head">横屏举至额头</text>
-          <text class="step-desc">猜词人把手机横屏举在额前，屏幕面向队友，点击屏幕开始 3 秒倒计时。</text>
+    <view class="ink-box rules-card" catchtap="noop">
+      <view class="rules-head">
+        <text class="rules-title">怎么玩「比划词卡」？</text>
+        <view class="ink-btn ink-btn-yellow rules-ok" hover-class="ink-btn-hover" bindtap="closeRules">知道了</view>
+      </view>
+      <view class="rules-grid">
+        <view class="rule-col">
+          <text class="step-num">1</text>
+          <text class="step-h">横屏举至额头</text>
+          <text class="step-p">猜词人把手机横屏举在额前、屏幕朝向队友，点击屏幕开始 3 秒倒计时。</text>
+        </view>
+        <view class="rule-col">
+          <text class="step-num">2</text>
+          <text class="step-h">前倾答对 · 后仰跳过</text>
+          <text class="step-p">猜对向前低头，跳过向后仰头，回正后出下一题；也可随时点击左右半屏判定。</text>
+        </view>
+        <view class="rule-col">
+          <text class="step-num">3</text>
+          <text class="step-h">结算一键纠错</text>
+          <text class="step-p">误判没关系！结算页点击任意词条即可翻转「答对 / 跳过」并实时重算得分。</text>
         </view>
       </view>
-      <view class="rule-step">
-        <text class="step-badge">2</text>
-        <view class="step-body">
-          <text class="step-head">前倾答对 · 后仰跳过</text>
-          <text class="step-desc">猜对了向前低头（屏幕朝下），想跳过向后仰头（屏幕朝上），手机回正后自动出下一题。也可以直接点左右屏幕操作。</text>
-        </view>
-      </view>
-      <view class="rule-step">
-        <text class="step-badge">3</text>
-        <view class="step-body">
-          <text class="step-head">结算支持点击纠错</text>
-          <text class="step-desc">不小心误触发没关系！结算页点击任意词条即可一键翻转「答对 / 跳过」并重算得分。</text>
-        </view>
-      </view>
-      <view class="ink-btn ink-btn-yellow modal-close" hover-class="ink-btn-hover" bindtap="closeRules">知道了，开玩！</view>
     </view>
   </view>
 </view>

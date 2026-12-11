@@ -1,6 +1,5 @@
 {
-  "navigationBarTitleText": "比划词卡",
-  "navigationBarBackgroundColor": "#FFFBF0",
-  "navigationBarTextStyle": "black",
-  "enablePullDownRefresh": false
+  "pageOrientation": "landscape",
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

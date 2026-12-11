@@ -5,7 +5,9 @@
     "pages/result/result",
     "pages/custom/custom"
   ],
+  "pageOrientation": "landscape",
   "window": {
+    "navigationStyle": "custom",
     "navigationBarBackgroundColor": "#FFFBF0",
     "navigationBarTitleText": "比划词卡",
     "navigationBarTextStyle": "black",
