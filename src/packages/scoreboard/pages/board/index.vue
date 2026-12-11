@@ -14,20 +14,6 @@
       </view>
       <view class="top-right">
         <view
-          class="profile-pill-btn"
-          hover-class="ink-btn-hover"
-          @tap="openWechatClaimModal"
-        >
-          <image
-            v-if="appStore.avatarUrl"
-            class="mini-top-avatar"
-            :src="appStore.avatarUrl"
-            mode="aspectFill"
-          />
-          <text v-else class="mini-top-ico">👤</text>
-          <text class="mini-top-txt">名片</text>
-        </view>
-        <view
           v-if="session && session.syncMode !== 'local' && session.roomCode"
           class="sync-now-btn"
           hover-class="ink-btn-hover"
@@ -41,13 +27,47 @@
       </view>
     </view>
 
-    <!-- 2 人大屏对决布局（给别人分 = 自己扣分，界面极简无重复） -->
-    <view v-if="standings.length === 2" class="duel-wrap">
+    <!-- 上方仅展示其他玩家（自己固定在底部仪表盘） -->
+    <!-- 情况 1：房间里暂时只有自己，等待好友加入 -->
+    <view v-if="opponentStandings.length === 0" class="ink-box empty-table-card">
+      <text class="empty-table-emoji">🎴</text>
+      <text class="empty-table-title">房间已就绪，等待好友落座</text>
+      <text v-if="session && session.roomCode" class="empty-table-code tabular-nums">
+        房间号 {{ session.roomCode }}
+      </text>
+      <view class="empty-table-actions">
+        <!-- #ifdef MP-WEIXIN -->
+        <button
+          v-if="session && session.syncMode !== 'local'"
+          class="ink-btn empty-act-invite"
+          hover-class="ink-btn-hover"
+          open-type="share"
+        >
+          📣 微信邀请好友加入
+        </button>
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <view
+          v-if="session && session.syncMode !== 'local'"
+          class="ink-btn empty-act-invite"
+          hover-class="ink-btn-hover"
+          @tap="onWebShareInvite"
+        >
+          🔗 邀请好友进房
+        </view>
+        <!-- #endif -->
+        <view class="ink-btn empty-act-add" hover-class="ink-btn-hover" @tap="openManageModal">
+          ＋ 手动添加玩家
+        </view>
+      </view>
+    </view>
+
+    <!-- 情况 2：1 位对手（2 人对决，对手大卡居中，自己固定在底部） -->
+    <view v-else-if="opponentStandings.length === 1" class="duel-wrap">
       <view
-        v-for="item in standings"
+        v-for="item in opponentStandings"
         :key="item.player.id"
         class="duel-card"
-        :class="{ 'duel-card-self': item.player.id === myPlayerId }"
         :style="{ backgroundColor: item.player.color }"
       >
         <view class="duel-head" @tap="openPlayerModal(item.player.id)">
@@ -60,7 +80,6 @@
             />
             <text v-if="item.isLeader" class="crown">👑</text>
             <text class="duel-name">{{ item.player.name }}</text>
-            <text v-if="item.player.id === myPlayerId" class="self-tag">我</text>
           </view>
           <text class="duel-edit">头像/改名 ✎</text>
         </view>
@@ -71,7 +90,7 @@
           </text>
         </view>
 
-        <view v-if="item.player.id !== myPlayerId" class="duel-steps">
+        <view class="duel-steps">
           <view
             v-for="step in quickSteps"
             :key="`p_${step}`"
@@ -83,15 +102,40 @@
           </view>
         </view>
       </view>
+
+      <view class="duel-add-row">
+        <!-- #ifdef MP-WEIXIN -->
+        <button
+          v-if="session && session.syncMode !== 'local'"
+          class="duel-mini-btn duel-mini-invite"
+          hover-class="ink-btn-hover"
+          open-type="share"
+        >
+          📣 邀请更多好友
+        </button>
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <view
+          v-if="session && session.syncMode !== 'local'"
+          class="duel-mini-btn duel-mini-invite"
+          hover-class="ink-btn-hover"
+          @tap="onWebShareInvite"
+        >
+          🔗 邀请更多好友
+        </view>
+        <!-- #endif -->
+        <view class="duel-mini-btn" hover-class="ink-btn-hover" @tap="openManageModal">
+          ＋ 添加玩家
+        </view>
+      </view>
     </view>
 
-    <!-- 不限人数通用卡片网格布局（给别人分 = 自己扣分，不能给自己加） -->
+    <!-- 情况 3：2 位及以上对手（整齐统一的 2 列给分卡片网格） -->
     <view v-else class="multi-grid">
       <view
-        v-for="item in standings"
+        v-for="item in opponentStandings"
         :key="item.player.id"
         class="ink-box player-card"
-        :class="{ 'player-card-self': item.player.id === myPlayerId }"
       >
         <view class="p-bar" :style="{ backgroundColor: item.player.color }"></view>
         <view class="p-body" @tap="openPlayerModal(item.player.id)">
@@ -105,7 +149,6 @@
               />
               <text v-if="item.isLeader" class="crown-sm">👑</text>
               <text class="p-name">{{ item.player.name }}</text>
-              <text v-if="item.player.id === myPlayerId" class="self-tag-sm">我</text>
             </view>
             <text
               v-if="session && session.initialScore !== 0"
@@ -117,7 +160,7 @@
           </view>
           <text class="p-score tabular-nums">{{ formatScoreNumber(item.score) }}</text>
         </view>
-        <view v-if="item.player.id !== myPlayerId" class="p-quick">
+        <view class="p-quick">
           <view
             class="pq-btn pq-plus-only"
             hover-class="ink-btn-hover"
@@ -128,7 +171,7 @@
         </view>
       </view>
 
-      <!-- 快捷加人 / 邀请好友卡（无需提前选人数，随时加人或拉好友进房） -->
+      <!-- 快捷加人 / 邀请好友卡 -->
       <view class="add-player-card">
         <!-- #ifdef MP-WEIXIN -->
         <button
@@ -160,16 +203,57 @@
       </view>
     </view>
 
-    <!-- 底部汇总提示条 -->
+    <!-- 汇总提示条 -->
     <view v-if="board" class="summary-strip">
       <text class="sum-txt">本轮共 {{ board.activeEventCount }} 笔</text>
       <text class="sum-tip" @tap="openManageModal">管理玩家 / 设置 ⚙️</text>
     </view>
 
-    <!-- 底部常驻操作坞（仅保留只读流水入口） -->
+    <!-- 底部专属「我的战绩 + 流水」固定底栏 -->
     <view class="dock-bar">
-      <view class="dock-btn dock-history-only" hover-class="ink-btn-hover" @tap="showHistory = true">
-        📜 记分流水{{ board && board.activeEventCount > 0 ? `（${board.activeEventCount} 笔）` : '' }}
+      <view class="self-dock-inner">
+        <view class="self-dock-left" hover-class="ink-btn-hover" @tap="openWechatClaimModal">
+          <view
+            class="self-dock-avatar-wrap"
+            :style="{ backgroundColor: myStanding?.player.color || '#FFD233' }"
+          >
+            <image
+              v-if="myStanding?.player.avatarUrl || appStore.avatarUrl"
+              class="self-dock-avatar"
+              :src="myStanding?.player.avatarUrl || appStore.avatarUrl"
+              mode="aspectFill"
+            />
+            <text v-else class="self-dock-avatar-fallback">👤</text>
+          </view>
+          <view class="self-dock-meta">
+            <view class="self-dock-name-row">
+              <text v-if="myStanding?.isLeader" class="self-dock-crown">👑</text>
+              <text class="self-dock-name">
+                {{ myStanding?.player.name || appStore.nickname || '设置名片' }}
+              </text>
+              <text class="self-tag-sm">我</text>
+            </view>
+            <text class="self-dock-sub">
+              {{ myStanding ? `第 ${myStanding.rank} 名 · 点此换名片` : '点此设置昵称头像' }}
+            </text>
+          </view>
+        </view>
+
+        <view class="self-dock-right">
+          <text
+            v-if="myStanding"
+            class="self-dock-score tabular-nums"
+            :class="myStanding.score > 0 ? 'pos' : myStanding.score < 0 ? 'neg' : ''"
+          >
+            {{ myStanding.score > 0 ? `+${formatScoreNumber(myStanding.score)}` : formatScoreNumber(myStanding.score) }}
+          </text>
+          <view class="dock-history-btn" hover-class="ink-btn-hover" @tap="showHistory = true">
+            <text class="dock-history-txt">📜 流水</text>
+            <text v-if="board && board.activeEventCount > 0" class="dock-history-count tabular-nums">
+              {{ board.activeEventCount }}
+            </text>
+          </view>
+        </view>
       </view>
     </view>
 
@@ -767,6 +851,15 @@ const myPlayer = computed(() => {
   if (!myPlayerId.value || !session.value) return null;
   return session.value.players.find((p) => p.id === myPlayerId.value && p.active) || null;
 });
+
+const myStanding = computed(() => {
+  if (!myPlayerId.value) return null;
+  return standings.value.find((s) => s.player.id === myPlayerId.value) || null;
+});
+
+const opponentStandings = computed(() =>
+  standings.value.filter((s) => s.player.id !== myPlayerId.value)
+);
 
 const syncBadgeText = computed(() => {
   const cur = session.value;
@@ -1899,39 +1992,227 @@ onShareAppMessage(() => {
   color: #1A1A2E;
 }
 
-/* ============ 底部操作坞（居中单按钮流水） ============ */
+/* ============ 仅自己时的等待入座引导卡 ============ */
+.empty-table-card {
+  padding: 26px 18px 22px;
+  background-color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.empty-table-emoji {
+  font-size: 40px;
+  line-height: 1;
+}
+
+.empty-table-title {
+  font-size: 16.5px;
+  font-weight: 900;
+  color: #1A1A2E;
+}
+
+.empty-table-code {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #0F766E;
+  background-color: #CCFBF1;
+  border: 1.5px solid #1A1A2E;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.empty-table-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 6px;
+}
+
+.empty-act-invite {
+  width: 100%;
+  height: 44px;
+  background-color: #5EEAD4;
+  color: #1A1A2E;
+  font-size: 14px;
+}
+
+.empty-act-add {
+  width: 100%;
+  height: 42px;
+  background-color: #FFFBF0;
+  color: #1A1A2E;
+  font-size: 13.5px;
+}
+
+.duel-add-row {
+  display: flex;
+  gap: 8px;
+}
+
+.duel-mini-btn {
+  flex: 1;
+  height: 40px;
+  padding: 0 10px;
+  margin: 0;
+  border-radius: 12px;
+  border: 2px dashed #1A1A2E;
+  background-color: rgba(255, 255, 255, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 900;
+  color: #1A1A2E;
+  line-height: 1;
+}
+
+.duel-mini-btn::after {
+  border: none;
+}
+
+.duel-mini-invite {
+  border-style: solid;
+  background-color: #5EEAD4;
+  box-shadow: 0 2px 0 #1A1A2E;
+}
+
+/* ============ 底部专属「我的战绩 + 流水」底栏 ============ */
 .dock-bar {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 30;
-  padding: 10px 16px calc(env(safe-area-inset-bottom) + 12px);
-  background-color: rgba(255, 251, 240, 0.96);
-  border-top: 2px solid #1A1A2E;
-  display: flex;
-  justify-content: center;
+  padding: 10px 14px calc(env(safe-area-inset-bottom) + 12px);
+  background-color: #FFFBF0;
+  border-top: 2.5px solid #1A1A2E;
+  box-shadow: 0 -4px 14px rgba(26, 26, 46, 0.08);
 }
 
-.dock-btn {
+.self-dock-inner {
   width: 100%;
-  max-width: 420px;
-  height: 46px;
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.self-dock-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.self-dock-avatar-wrap {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
   border: 2px solid #1A1A2E;
-  border-radius: 14px;
-  box-shadow: 0 3px 0 #1A1A2E;
-  background-color: #FFFFFF;
+  box-shadow: 0 2px 0 #1A1A2E;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.self-dock-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+
+.self-dock-avatar-fallback {
+  font-size: 20px;
+}
+
+.self-dock-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.self-dock-name-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.self-dock-crown {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.self-dock-name {
   font-size: 14.5px;
   font-weight: 900;
   color: #1A1A2E;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.dock-history-only {
+.self-dock-sub {
+  font-size: 11px;
+  font-weight: 700;
+  color: #5C5E74;
+}
+
+.self-dock-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.self-dock-score {
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1;
+  color: #1A1A2E;
+  min-width: 36px;
+  text-align: right;
+}
+
+.dock-history-btn {
+  height: 42px;
+  padding: 0 13px;
+  border: 2px solid #1A1A2E;
+  border-radius: 13px;
+  box-shadow: 0 3px 0 #1A1A2E;
   background-color: #1A1A2E;
   color: #FFD233;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.dock-history-txt {
+  font-size: 13px;
+  font-weight: 900;
+  color: #FFD233;
+}
+
+.dock-history-count {
+  font-size: 11px;
+  font-weight: 900;
+  color: #1A1A2E;
+  background-color: #FFD233;
+  padding: 1px 6px;
+  border-radius: 999px;
 }
 
 .manage-reset-btn {
