@@ -60,8 +60,12 @@ export function getCloudSyncConfig(): CloudSyncConfig {
   const envUniToken = (import.meta.env?.VITE_UNICLOUD_TOKEN || '').trim();
   const envPoll = import.meta.env?.VITE_CLOUD_POLL_INTERVAL_SEC;
   const envWxEnvId = (import.meta.env?.VITE_WXCLOUD_ENV_ID || '').trim();
-  const envMemUrl = normalizeUrl(import.meta.env?.VITE_MEMFIRE_URL || '');
-  const envMemKey = (import.meta.env?.VITE_MEMFIRE_ANON_KEY || '').trim();
+  const envMemUrl = normalizeUrl(
+    import.meta.env?.VITE_SUPABASE_URL || import.meta.env?.VITE_MEMFIRE_URL || ''
+  );
+  const envMemKey = (
+    import.meta.env?.VITE_SUPABASE_ANON_KEY || import.meta.env?.VITE_MEMFIRE_ANON_KEY || ''
+  ).trim();
 
   const rawUniEndpoint = normalizeUrl(
     saved?.unicloudEndpoint !== undefined ? saved.unicloudEndpoint : envUniEndpoint

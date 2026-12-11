@@ -6,6 +6,8 @@ interface ImportMetaEnv {
   readonly VITE_UNICLOUD_TOKEN?: string;
   readonly VITE_CLOUD_POLL_INTERVAL_SEC?: string;
   readonly VITE_WXCLOUD_ENV_ID?: string;
+  readonly VITE_SUPABASE_URL?: string;
+  readonly VITE_SUPABASE_ANON_KEY?: string;
   readonly VITE_MEMFIRE_URL?: string;
   readonly VITE_MEMFIRE_ANON_KEY?: string;
   readonly VITE_RELEASE_MODE?: 'full' | 'charades-only';

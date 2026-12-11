@@ -26,15 +26,17 @@
             {{ appStore.vibrateEnabled ? '📳' : '🔕' }}
           </view>
         </view>
+        <!-- #ifdef MP-WEIXIN -->
         <view
-          v-if="!isCharadesOnly"
+          v-if="!isCharadesOnly && !cloudConfigured"
           class="cloud-pill"
           hover-class="ink-btn-hover"
           @tap="openCloudModal"
         >
-          <view class="dot" :class="cloudConfigured ? 'dot-on' : 'dot-off'"></view>
+          <view class="dot dot-off"></view>
           <text class="cloud-pill-txt">{{ cloudPillText }}</text>
         </view>
+        <!-- #endif -->
       </view>
     </view>
 

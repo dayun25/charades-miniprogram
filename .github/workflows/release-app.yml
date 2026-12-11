@@ -43,6 +43,10 @@ jobs:
           pnpm test
 
       - name: Build H5 web bundle & WeChat Miniprogram bundle
+        env:
+          VITE_CLOUD_PROVIDER: memfire
+          VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           pnpm build:h5
           pnpm build:mp-weixin

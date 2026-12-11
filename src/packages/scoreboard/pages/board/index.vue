@@ -507,10 +507,15 @@
           </view>
         </block>
 
-        <!-- 跨网云房间 -->
+        <!-- 联机房间 -->
         <block v-else-if="session?.syncMode === 'cloud' && session?.roomCode">
           <view class="room-code-box">
+            <!-- #ifdef H5 -->
+            <text class="rc-label">多人实时房间号（发给同桌，点链接直接加入）</text>
+            <!-- #endif -->
+            <!-- #ifndef H5 -->
             <text class="rc-label">跨网房间号（4G/5G 通用 · {{ store.cloudProviderLabel }}）</text>
+            <!-- #endif -->
             <text class="rc-val tabular-nums">{{ session.roomCode }}</text>
             <text class="rc-state">当前状态：{{ syncBadgeText }}</text>
           </view>
@@ -532,8 +537,22 @@
           </view>
         </block>
 
-        <!-- 纯本地模式，可升级为局域网或跨网云房 -->
+        <!-- 纯本地模式，可升级为联机房间 -->
         <block v-else>
+          <!-- #ifdef H5 -->
+          <text class="room-tip">
+            当前为本机单屏计分。开启多人联机房后，把链接甩到群里，同桌每人用自己手机就能实时同步记分。
+          </text>
+          <view class="room-btns">
+            <view class="ink-btn ink-btn-primary room-btn" hover-class="ink-btn-hover" @tap="onUpgradeToCloud">
+              👥 开启联机房间
+            </view>
+            <view class="ink-btn ink-btn-yellow room-btn" hover-class="ink-btn-hover" @tap="onWebShareInvite">
+              分享账本链接
+            </view>
+          </view>
+          <!-- #endif -->
+          <!-- #ifndef H5 -->
           <text class="room-tip">
             当前为纯本地单机计分。面对面同 Wi-Fi / 热点推荐「局域网开房」（免配置 ¥0 毫秒级同步）；需要跨 4G/5G 联机可开启「跨网云房」。
           </text>
@@ -557,6 +576,7 @@
               <!-- #endif -->
             </view>
           </view>
+          <!-- #endif -->
         </block>
       </view>
     </view>
@@ -1106,18 +1126,18 @@ async function onUpgradeToLan() {
 }
 
 async function onUpgradeToCloud() {
-  uni.showLoading({ title: '开启跨网云房…' });
+  uni.showLoading({ title: '开启联机房间…' });
   const res = await store.enableCloudRoom();
   uni.hideLoading();
   if (!res.ok) {
     uni.showModal({
       title: '开启失败',
-      content: res.message || '请先在工具箱首页右上角配置免费的支付宝云或 MemFire 参数',
+      content: res.message || '在线联机服务暂未就绪，请稍后再试',
       showCancel: false
     });
     return;
   }
-  uni.showToast({ title: `跨网房间 ${res.roomCode} 已开启`, icon: 'success' });
+  uni.showToast({ title: `房间 ${res.roomCode} 已开启`, icon: 'success' });
 }
 
 async function onManualSync() {

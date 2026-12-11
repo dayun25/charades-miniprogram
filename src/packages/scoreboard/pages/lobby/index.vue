@@ -89,8 +89,23 @@
         </view>
       </view>
 
-      <!-- 开始按钮（本地 / 局域网 / 跨网云房） -->
+      <!-- 开始按钮（H5 端仅保留单机与联机房，无技术概念；小程序端保留局域网+云房） -->
       <view class="start-actions-col">
+        <!-- #ifdef H5 -->
+        <view class="start-sync-row">
+          <view class="ink-btn ink-btn-primary btn-cloud" hover-class="ink-btn-hover" @tap="onCreateLocal">
+            本机单屏计分
+          </view>
+          <view
+            class="ink-btn ink-btn-yellow btn-cloud"
+            hover-class="ink-btn-hover"
+            @tap="onCreateCloud"
+          >
+            👥 创建联机房间
+          </view>
+        </view>
+        <!-- #endif -->
+        <!-- #ifndef H5 -->
         <view class="ink-btn ink-btn-primary btn-main-full" hover-class="ink-btn-hover" @tap="onCreateLocal">
           开始计分（本机单屏）
         </view>
@@ -110,16 +125,22 @@
             ☁️ 跨网云开房
           </view>
         </view>
+        <!-- #endif -->
       </view>
     </view>
 
-    <!-- 加入好友房间（支持局域网自动发现 + 房间号自动识别局域网/跨网） -->
+    <!-- 加入好友房间 -->
     <view class="ink-box join-card">
       <view class="card-head">
-        <text class="card-title">加入好友实时房间</text>
+        <text class="card-title">加入好友房间</text>
+        <!-- #ifdef H5 -->
+        <text class="card-tip">输入 6 位房间号，或直接点好友分享的链接</text>
+        <!-- #endif -->
+        <!-- #ifndef H5 -->
         <text class="card-tip">
           {{ store.isCloudConfigured ? `${store.cloudProviderLabel} + 局域网` : '支持同 Wi-Fi 局域网免配置直连' }}
         </text>
+        <!-- #endif -->
       </view>
 
       <!-- 附近同 Wi-Fi 自动发现的局域网房间 -->
@@ -144,7 +165,7 @@
         <input
           v-model="joinCode"
           class="code-input"
-          placeholder="输入 6 位房间号（局域网/跨网通用）"
+          placeholder="输入 6 位房间号"
           :maxlength="8"
         />
         <view class="ink-btn ink-btn-dark join-btn" hover-class="ink-btn-hover" @tap="onJoinRoom">
@@ -438,15 +459,24 @@ async function runCreateAction(mode: 'local' | 'lan' | 'cloud') {
   }
 
   if (!store.isCloudConfigured) {
+    // #ifdef H5
+    uni.showModal({
+      title: '联机房间服务暂未开启',
+      content: '当前在线联机服务正在配置中，请先使用「本机单屏计分」。',
+      showCancel: false
+    });
+    // #endif
+    // #ifndef H5
     uni.showModal({
       title: '尚未配置跨网云同步',
       content: '请先在工具箱首页右上角「云同步配置」填入免费的支付宝云云函数 URL（或 MemFire）。若大家在同一 Wi-Fi/热点下，可直接点「📶 局域网开房」免配置免费联机！',
       showCancel: false
     });
+    // #endif
     return;
   }
   const session = store.startNewSession(buildInput());
-  uni.showLoading({ title: '创建跨网云房…' });
+  uni.showLoading({ title: '正在创建房间…' });
   const res = await store.enableCloudRoom();
   uni.hideLoading();
   if (!res.ok) {
