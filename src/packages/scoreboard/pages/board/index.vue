@@ -14,6 +14,13 @@
       </view>
       <view class="top-right">
         <view
+          class="sync-now-btn"
+          hover-class="ink-btn-hover"
+          @tap="openManageModal"
+        >
+          ⚙️
+        </view>
+        <view
           v-if="session && session.syncMode !== 'local' && session.roomCode"
           class="sync-now-btn"
           hover-class="ink-btn-hover"
@@ -203,12 +210,6 @@
       </view>
     </view>
 
-    <!-- 汇总提示条 -->
-    <view v-if="board" class="summary-strip">
-      <text class="sum-txt">本轮共 {{ board.activeEventCount }} 笔</text>
-      <text class="sum-tip" @tap="openManageModal">管理玩家 / 设置 ⚙️</text>
-    </view>
-
     <!-- 底部专属「我的战绩 + 流水」固定底栏 -->
     <view class="dock-bar">
       <view class="self-dock-inner">
@@ -249,8 +250,8 @@
           </text>
           <view class="dock-history-btn" hover-class="ink-btn-hover" @tap="showHistory = true">
             <text class="dock-history-txt">📜 流水</text>
-            <text v-if="board && board.activeEventCount > 0" class="dock-history-count tabular-nums">
-              {{ board.activeEventCount }}
+            <text class="dock-history-count tabular-nums">
+              {{ board?.activeEventCount ?? 0 }}
             </text>
           </view>
         </view>
