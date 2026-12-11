@@ -4,8 +4,8 @@ const audio = require('../../utils/audio');
 
 Page({
   data: {
-    deckId: 'daily',
-    deckTitle: '日常生活',
+    deckId: 'life',
+    deckTitle: '生活百科',
     records: [],
     correctCount: 0,
     skipCount: 0,
@@ -19,10 +19,10 @@ Page({
     const app = getApp();
     const round = app && app.globalData ? app.globalData.lastRound : null;
     if (!round) {
-      this.recompute([], 'daily', '比划词卡');
+      this.recompute([], 'life', '比划词卡');
       return;
     }
-    this.recompute(round.records || [], round.deckId || 'daily', round.deckTitle || '比划词卡');
+    this.recompute(round.records || [], round.deckId || 'life', round.deckTitle || '比划词卡');
   },
 
   /**

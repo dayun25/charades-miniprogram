@@ -88,8 +88,8 @@
       <view class="mix-go">开玩</view>
     </view>
 
-    <!-- 3x2 内置词库卡片墙 -->
-    <view class="deck-grid-3">
+    <!-- 2x2 四大融合分类卡片墙 -->
+    <view class="deck-grid-2">
       <view
         wx:for="{{builtinDecks}}"
         wx:key="id"
@@ -113,7 +113,7 @@
         <text class="sub-title">我的自定义词包</text>
         <text class="sub-tip">仅存本地 · 点击开玩</text>
       </view>
-      <view class="deck-grid-3 custom-grid">
+      <view class="deck-grid-2 custom-grid">
         <view
           wx:for="{{customDecks}}"
           wx:key="id"
@@ -191,8 +191,8 @@
       <view class="rules-grid">
         <view class="rule-col">
           <text class="step-num">1</text>
-          <text class="step-h">横屏举至额头</text>
-          <text class="step-p">猜词人把手机横屏举在额前、屏幕朝向队友，点击屏幕开始 3 秒倒计时。</text>
+          <text class="step-h">闭嘴纯肢体表演</text>
+          <text class="step-p">猜词人把手机横屏举至额头、屏幕朝向队友；表演者全程禁言，只准用肢体和表情比划。</text>
         </view>
         <view class="rule-col">
           <text class="step-num">2</text>

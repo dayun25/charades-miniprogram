@@ -8,7 +8,7 @@
 
     <view class="ready-center">
       <text class="ready-title">请将手机横屏举至额头</text>
-      <text class="ready-sub">屏幕朝向队友 · {{controlMode === 'tilt' ? '前倾低头答对，后仰抬头跳过（也可直接点屏）' : '当前为纯触屏模式：左侧跳过，右侧答对'}}</text>
+      <text class="ready-sub">🤐 全程禁言纯肢体表演 · {{controlMode === 'tilt' ? '前倾低头答对，后仰抬头跳过（也可直接点屏）' : '当前为纯触屏模式：左侧跳过，右侧答对'}}</text>
       <view wx:if="{{controlMode === 'tilt'}}" class="upright-pill {{isUpright ? 'upright-ok' : ''}}">
         {{isUpright ? '✓ 姿态已竖直，点击屏幕开玩' : '请将手机竖直正对队友'}}
       </view>

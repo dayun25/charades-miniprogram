@@ -205,18 +205,18 @@
   flex-shrink: 0;
 }
 
-.deck-grid-3 {
+.deck-grid-2 {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 10px;
   padding-bottom: 6px;
 }
 
 .deck-tile {
-  min-height: clamp(88px, 35vh, 156px);
-  padding: clamp(8px, 2.2vh, 14px) clamp(10px, 1.5vw, 14px);
+  min-height: clamp(96px, 37vh, 168px);
+  padding: clamp(10px, 2.6vh, 16px) clamp(12px, 1.8vw, 18px);
   border: 2px solid #1A1A2E;
-  border-radius: 15px;
+  border-radius: 16px;
   box-shadow: 0 3px 0 #1A1A2E;
   display: flex;
   flex-direction: column;

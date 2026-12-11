@@ -41,7 +41,7 @@ Page({
   pendingNextAfterReturn: false,
 
   onLoad(options) {
-    const deckId = decodeURIComponent(options.deckId || 'daily');
+    const deckId = decodeURIComponent(options.deckId || 'life');
     const deck = deckUtil.getDeckById(deckId);
     if (!deck || !deck.words || deck.words.length === 0) {
       wx.showToast({ title: '词库不存在或为空', icon: 'none' });

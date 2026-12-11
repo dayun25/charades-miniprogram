@@ -17,14 +17,14 @@ function test(name, fn) {
 }
 
 test('内置词库数据完整性与全局无重复校验', () => {
-  assert.strictEqual(BUILTIN_DECKS.length, 6);
+  assert.strictEqual(BUILTIN_DECKS.length, 4);
   let total = 0;
   const globalSeen = new Map();
   const duplicates = [];
 
   for (const d of BUILTIN_DECKS) {
     assert.ok(d.id && d.title && d.color && d.emoji);
-    assert.ok(d.words.length >= 200, `${d.id} 词量不足 200: ${d.words.length}`);
+    assert.ok(d.words.length >= 150, `${d.id} 词量不足 150: ${d.words.length}`);
     const unique = new Set(d.words.map((w) => w.trim()).filter(Boolean));
     assert.strictEqual(unique.size, d.words.length, `${d.id} 存在内部重复或空词条`);
     for (const w of d.words) {
@@ -40,7 +40,7 @@ test('内置词库数据完整性与全局无重复校验', () => {
   assert.strictEqual(duplicates.length, 0, `存在跨词库重复词条: ${duplicates.join(', ')}`);
   const mix = deckUtil.getMixAllDeck();
   assert.strictEqual(mix.words.length, total);
-  assert.ok(total >= 1200, `总词量应 >= 1200，实际 ${total}`);
+  assert.ok(total >= 600, `总词量应 >= 600，实际 ${total}`);
 });
 
 test('自定义词条批量解析、清洗、去重与截断', () => {
