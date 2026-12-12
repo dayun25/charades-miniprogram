@@ -4,7 +4,8 @@
       "path": "pages/hub/index",
       "style": {
         "navigationStyle": "custom",
-        "pageOrientation": "portrait"
+        "pageOrientation": "portrait",
+        "disableScroll": true
       }
     }
   ],
@@ -53,14 +54,16 @@
           "path": "pages/lobby/index",
           "style": {
             "navigationStyle": "custom",
-            "pageOrientation": "portrait"
+            "pageOrientation": "portrait",
+            "disableScroll": true
           }
         },
         {
           "path": "pages/board/index",
           "style": {
             "navigationStyle": "custom",
-            "pageOrientation": "portrait"
+            "pageOrientation": "portrait",
+            "disableScroll": true
           }
         },
         {

@@ -109,6 +109,8 @@ button::after {
 /* #ifdef H5 */
 html,
 body {
+  height: 100%;
+  overflow: hidden;
   background-color: #FFFBF0;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
@@ -122,6 +124,14 @@ html.is-h5-browser {
 
 html.is-h5-browser .landscape-viewport {
   height: 100dvh;
+}
+
+/* 选关 / 复盘页在手机竖屏自适应时允许自身内部滚动 */
+@media (orientation: portrait) {
+  html.is-h5-browser .landscape-adaptive {
+    height: 100dvh !important;
+    overflow-y: auto !important;
+  }
 }
 
 /* 手机浏览器按钮触感反馈与防误选 */

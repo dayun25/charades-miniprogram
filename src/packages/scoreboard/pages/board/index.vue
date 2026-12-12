@@ -34,9 +34,11 @@
       </view>
     </view>
 
-    <!-- 上方仅展示其他玩家（自己固定在底部仪表盘） -->
-    <!-- 情况 1：房间里暂时只有自己，等待好友加入 -->
-    <view v-if="opponentStandings.length === 0" class="ink-box empty-table-card">
+    <!-- 中部可滚动对手区（顶栏与底部自己底栏固定，仅中间牌桌内部滚动） -->
+    <scroll-view class="board-scroll" scroll-y enhanced :show-scrollbar="false">
+      <view class="board-scroll-inner">
+        <!-- 情况 1：房间里暂时只有自己，等待好友加入 -->
+        <view v-if="opponentStandings.length === 0" class="ink-box empty-table-card">
       <text class="empty-table-emoji">🎴</text>
       <text class="empty-table-title">房间已就绪，等待好友落座</text>
       <text v-if="session && session.roomCode" class="empty-table-code tabular-nums">
@@ -209,6 +211,8 @@
         </view>
       </view>
     </view>
+      </view>
+    </scroll-view>
 
     <!-- 底部专属「我的战绩 + 流水」固定底栏 -->
     <view class="dock-bar">
@@ -1385,25 +1389,42 @@ onShareAppMessage(() => {
 
 <style scoped>
 .board-page {
-  min-height: 100vh;
-  padding: calc(env(safe-area-inset-top) + 42px) 14px calc(env(safe-area-inset-bottom) + 92px);
+  height: 100vh;
+  overflow: hidden;
+  padding-top: calc(env(safe-area-inset-top) + 42px);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 /* #ifdef H5 */
 .board-page {
-  min-height: 100dvh;
+  height: 100dvh;
   padding-top: calc(env(safe-area-inset-top) + 14px);
 }
 /* #endif */
 
 .top-bar {
+  flex-shrink: 0;
+  padding: 0 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.board-scroll {
+  flex: 1;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.board-scroll-inner {
+  padding: 2px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .top-left {
@@ -2084,10 +2105,7 @@ onShareAppMessage(() => {
 
 /* ============ 底部专属「我的战绩 + 流水」底栏 ============ */
 .dock-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  flex-shrink: 0;
   z-index: 30;
   padding: 10px 14px calc(env(safe-area-inset-bottom) + 12px);
   background-color: #FFFBF0;

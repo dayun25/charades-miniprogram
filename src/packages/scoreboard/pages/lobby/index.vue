@@ -1,14 +1,17 @@
 <template>
   <view class="lobby-page">
-    <!-- 顶部栏 -->
+    <!-- 顶部栏（固定不随页面滚动） -->
     <view class="top-bar">
       <view class="back-btn" hover-class="ink-btn-hover" @tap="onBackHub">← 大厅</view>
       <text class="page-title">全能计分板</text>
       <view class="spacer"></view>
     </view>
 
-    <!-- 新建对局卡片（无需选人数，开房后好友进房自动加入） -->
-    <view class="ink-box setup-card">
+    <!-- 中部可滚动内容区 -->
+    <scroll-view class="lobby-scroll" scroll-y enhanced :show-scrollbar="false">
+      <view class="lobby-scroll-inner">
+        <!-- 新建对局卡片（无需选人数，开房后好友进房自动加入） -->
+        <view class="ink-box setup-card">
       <view class="card-head">
         <text class="card-title">开一局新计分</text>
       </view>
@@ -188,6 +191,8 @@
         </view>
       </view>
     </view>
+      </view>
+    </scroll-view>
     <!-- 头像昵称填写半屏弹窗 -->
     <view v-if="showWechatAuth" class="wx-sheet-mask" @tap="showWechatAuth = false">
       <view class="ink-box wx-sheet-card" @tap.stop>
@@ -592,24 +597,40 @@ onShareAppMessage(() => ({
 
 <style scoped>
 .lobby-page {
-  min-height: 100vh;
-  padding: calc(env(safe-area-inset-top) + 44px) 16px calc(env(safe-area-inset-bottom) + 28px);
+  height: 100vh;
+  overflow: hidden;
+  padding: calc(env(safe-area-inset-top) + 44px) 16px 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 /* #ifdef H5 */
 .lobby-page {
-  min-height: 100dvh;
+  height: 100dvh;
   padding-top: calc(env(safe-area-inset-top) + 14px);
 }
 /* #endif */
 
 .top-bar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.lobby-scroll {
+  flex: 1;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.lobby-scroll-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
 }
 
 .back-btn {

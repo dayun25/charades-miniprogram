@@ -40,49 +40,53 @@
       </view>
     </view>
 
-    <!-- 快速续局横幅（存在最近计分对局时展示） -->
-    <view
-      v-if="!isCharadesOnly && latestSession"
-      class="ink-box resume-card"
-      hover-class="ink-btn-hover"
-      @tap="onResumeLatest"
-    >
-      <view class="resume-left">
-        <view class="resume-tag">继续进行中的计分</view>
-        <text class="resume-title">{{ latestSession.title }}</text>
-        <text class="resume-meta">
-          {{ activePlayerCount(latestSession) }} 人参与
-          {{ latestSession.roomCode ? ` · 房间 ${latestSession.roomCode}` : ' · 本地存档' }}
-        </text>
-      </view>
-      <view class="resume-go">继续 →</view>
-    </view>
-
-    <!-- 核心工具卡片列表（由 src/config/tools.ts 插件化驱动） -->
-    <view class="tool-list">
-      <view
-        v-for="tool in tools"
-        :key="tool.id"
-        class="tool-card"
-        :style="{ backgroundColor: tool.accentColor }"
-        hover-class="ink-btn-hover"
-        @tap="onOpenTool(tool.entryPath)"
-      >
-        <view class="tool-top">
-          <view class="tool-icon-box">{{ tool.emoji }}</view>
-          <view v-if="tool.badge" class="tool-badge">{{ tool.badge }}</view>
+    <!-- 中部可滚动内容区（仅内容超出时内部滚动，不拉动整页） -->
+    <scroll-view class="hub-scroll" scroll-y enhanced :show-scrollbar="false">
+      <view class="hub-scroll-inner">
+        <!-- 快速续局横幅（存在最近计分对局时展示） -->
+        <view
+          v-if="!isCharadesOnly && latestSession"
+          class="ink-box resume-card"
+          hover-class="ink-btn-hover"
+          @tap="onResumeLatest"
+        >
+          <view class="resume-left">
+            <view class="resume-tag">继续进行中的计分</view>
+            <text class="resume-title">{{ latestSession.title }}</text>
+            <text class="resume-meta">
+              {{ activePlayerCount(latestSession) }} 人参与
+              {{ latestSession.roomCode ? ` · 房间 ${latestSession.roomCode}` : ' · 本地存档' }}
+            </text>
+          </view>
+          <view class="resume-go">继续 →</view>
         </view>
-        <text class="tool-name">{{ tool.name }}</text>
-        <text class="tool-tagline">{{ tool.tagline }}</text>
-        <text class="tool-desc">{{ tool.description }}</text>
+
+        <!-- 核心工具卡片列表（由 src/config/tools.ts 插件化驱动） -->
+        <view class="tool-list">
+          <view
+            v-for="tool in tools"
+            :key="tool.id"
+            class="tool-card"
+            :style="{ backgroundColor: tool.accentColor }"
+            hover-class="ink-btn-hover"
+            @tap="onOpenTool(tool.entryPath)"
+          >
+            <view class="tool-top">
+              <view class="tool-icon-box">{{ tool.emoji }}</view>
+              <view v-if="tool.badge" class="tool-badge">{{ tool.badge }}</view>
+            </view>
+            <text class="tool-name">{{ tool.name }}</text>
+            <text class="tool-tagline">{{ tool.tagline }}</text>
+            <text class="tool-desc">{{ tool.description }}</text>
+          </view>
+        </view>
       </view>
-    </view>
+    </scroll-view>
 
     <!-- #ifdef H5 -->
-    <!-- 网页版底部操作区（单行并排：创建桌面快捷方式 + Android 安装包下载） -->
+    <!-- 网页版底部固定操作区（始终保留在下方：创建桌面快捷方式 + Android 安装包下载） -->
     <view v-if="isWebBrowser" class="web-footer">
       <view
-        v-if="!isAlreadyStandalone"
         class="ink-btn shortcut-btn"
         hover-class="ink-btn-hover"
         @tap="onTriggerPwaInstall"
@@ -290,9 +294,12 @@ if (isH5Browser() && typeof window !== 'undefined') {
     canPromptInstall.value = Boolean(getGlobalInstallPrompt());
   });
   window.addEventListener('playbox:pwa-installed', () => {
-    isAlreadyStandalone.value = true;
     canPromptInstall.value = false;
-    uni.showToast({ title: '已添加到桌面快捷方式', icon: 'success' });
+    uni.showToast({
+      title: '已提交安装，如桌面未显示请开启浏览器「创建桌面快捷方式」权限',
+      icon: 'none',
+      duration: 3200
+    });
   });
 }
 // #endif
@@ -431,11 +438,17 @@ async function onTriggerPwaInstall() {
     try {
       await promptEvent.prompt();
       const choice = await promptEvent.userChoice;
-      if (choice.outcome === 'accepted') {
-        isAlreadyStandalone.value = true;
-      }
       setGlobalInstallPrompt(null);
       canPromptInstall.value = false;
+      if (choice.outcome === 'accepted') {
+        uni.showModal({
+          title: '已发送添加到桌面请求',
+          content:
+            '若几秒后手机桌面没有出现「百宝箱」图标，通常是国产手机默认拦截了浏览器的快捷方式权限：\n1. 先查看桌面最后一页或「应用抽屉」；\n2. 在手机设置 → 应用权限中，给当前浏览器开启「创建桌面快捷方式」权限后再试。',
+          showCancel: false,
+          confirmText: '知道了'
+        });
+      }
       return;
     } catch {
       // fallback to manual guidance below
@@ -445,10 +458,10 @@ async function onTriggerPwaInstall() {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
   const isWechatWeb = /MicroMessenger/i.test(ua);
   const tip = isWechatWeb
-    ? '微信内置浏览器暂不支持网页直接建桌面图标。请点右上角「···」→「在默认浏览器打开」，再用 Chrome/Edge 点本按钮或浏览器菜单「添加到主屏幕」即可。'
+    ? '微信内置浏览器暂不支持网页直接建桌面图标。请点右上角「···」→「在默认浏览器打开」，再用浏览器菜单「添加到主屏幕」即可。'
     : isIosWeb.value
       ? 'iOS 浏览器不支持网页自动弹窗建图标。请点底部中间的「分享（↑）」按钮，选择「添加到主屏幕」即可创建全屏桌面快捷方式。'
-      : '当前浏览器未开放一键安装弹窗（Chrome / Edge 浏览器支持直接弹窗）。你可以直接点浏览器菜单「添加到主屏幕 / 创建桌面快捷方式」。';
+      : '如果刚才已点过安装但桌面没出现图标，请先在手机「设置 → 应用权限」里给当前浏览器开启「创建桌面快捷方式」权限（并检查桌面最后一页 / 应用抽屉），或点浏览器菜单「添加到主屏幕」。';
 
   uni.showModal({
     title: '添加到桌面快捷方式',
@@ -535,18 +548,34 @@ onShareAppMessage(() => ({
 
 <style scoped>
 .hub-page {
-  min-height: 100vh;
-  padding: calc(env(safe-area-inset-top) + 44px) 18px calc(env(safe-area-inset-bottom) + 22px);
+  height: 100vh;
+  overflow: hidden;
+  padding: calc(env(safe-area-inset-top) + 44px) 18px calc(env(safe-area-inset-bottom) + 16px);
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
 .hub-header {
+  flex-shrink: 0;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+}
+
+.hub-scroll {
+  flex: 1;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.hub-scroll-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 6px;
 }
 
 .brand-wrap {
@@ -884,7 +913,7 @@ onShareAppMessage(() => ({
 
 /* #ifdef H5 */
 .hub-page {
-  min-height: 100dvh;
+  height: 100dvh;
   padding-top: calc(env(safe-area-inset-top) + 16px);
 }
 
@@ -893,8 +922,8 @@ onShareAppMessage(() => ({
 }
 
 .web-footer {
-  margin-top: auto;
-  padding-top: 12px;
+  flex-shrink: 0;
+  padding-top: 8px;
   display: flex;
   align-items: center;
   gap: 8px;
