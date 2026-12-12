@@ -84,6 +84,12 @@
     </scroll-view>
 
     <!-- #ifdef H5 -->
+    <!-- 非阻断轻量悬浮指引（仅不支持原生弹窗的浏览器点击时浮现，6秒自动消失，不遮挡操作） -->
+    <view v-if="shortcutTipText" class="shortcut-float-tip" @tap="shortcutTipText = ''">
+      <text class="shortcut-float-txt">{{ shortcutTipText }}</text>
+      <text class="shortcut-float-x">✕</text>
+    </view>
+
     <!-- 网页版底部固定操作区（始终保留在下方：创建桌面快捷方式 + Android 安装包下载） -->
     <view v-if="isWebBrowser" class="web-footer">
       <view
@@ -272,6 +278,17 @@ const isWebBrowser = ref(isH5Browser());
 const isIosWeb = ref(isIOSBrowser());
 const isAlreadyStandalone = ref(isStandalonePWA());
 const canPromptInstall = ref(false);
+const shortcutTipText = ref('');
+let shortcutTipTimer: ReturnType<typeof setTimeout> | null = null;
+
+function showNonBlockingShortcutTip(text: string) {
+  shortcutTipText.value = text;
+  if (shortcutTipTimer) clearTimeout(shortcutTipTimer);
+  shortcutTipTimer = setTimeout(() => {
+    shortcutTipText.value = '';
+    shortcutTipTimer = null;
+  }, 6000);
+}
 
 function getGlobalInstallPrompt(): DeferredInstallPrompt | null {
   if (typeof window === 'undefined') return null;
@@ -296,11 +313,6 @@ if (isH5Browser() && typeof window !== 'undefined') {
   });
   window.addEventListener('playbox:pwa-installed', () => {
     canPromptInstall.value = false;
-    uni.showToast({
-      title: '已提交安装，如桌面未显示请开启浏览器「创建桌面快捷方式」权限',
-      icon: 'none',
-      duration: 3200
-    });
   });
 }
 // #endif
@@ -434,36 +446,24 @@ function onOpenDownloadPage() {
 }
 
 async function onTriggerPwaInstall() {
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  const guide = getBrandShortcutGuide(ua, isIosWeb.value);
-
   const promptEvent = getGlobalInstallPrompt();
   if (promptEvent) {
+    shortcutTipText.value = '';
     try {
       await promptEvent.prompt();
-      const choice = await promptEvent.userChoice;
+      await promptEvent.userChoice;
       setGlobalInstallPrompt(null);
       canPromptInstall.value = false;
-      if (choice.outcome === 'accepted') {
-        uni.showModal({
-          title: '已提交创建桌面图标',
-          content: `如果几秒后桌面仍未出现「百宝箱」图标：\n\n${guide.content}`,
-          showCancel: false,
-          confirmText: '知道了'
-        });
-      }
       return;
     } catch {
-      // fallback to manual guidance below
+      // fallback to lightweight non-blocking hint below
     }
   }
 
-  uni.showModal({
-    title: guide.title,
-    content: guide.content,
-    showCancel: false,
-    confirmText: '知道了'
-  });
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const guide = getBrandShortcutGuide(ua, isIosWeb.value);
+  const compactTip = guide.content.split('\n\n')[0].replace(/\n/g, ' ');
+  showNonBlockingShortcutTip(compactTip);
 }
 
 function onToggleSound() {
@@ -922,6 +922,35 @@ onShareAppMessage(() => ({
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.shortcut-float-tip {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1.5px solid #1A1A2E;
+  background-color: #1A1A2E;
+  color: #FFFBF0;
+}
+
+.shortcut-float-txt {
+  flex: 1;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #FFFBF0;
+}
+
+.shortcut-float-x {
+  font-size: 12px;
+  font-weight: 900;
+  color: #FFD233;
+  padding: 2px 4px;
+  flex-shrink: 0;
 }
 
 .shortcut-btn {
