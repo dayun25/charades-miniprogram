@@ -35,6 +35,7 @@ import {
 import { mergePlayers } from '@/packages/scoreboard/engine';
 import { createMemfireAdapter } from '@/packages/scoreboard/sync/memfire';
 import { getOrCreateClientId } from '@/shared/utils/id';
+import { detectBrowserLabel, getBrandShortcutGuide } from '@/shared/utils/pwaGuide';
 import {
   generateRandomWebProfile,
   NICKNAME_ADJECTIVES,
@@ -775,5 +776,19 @@ describe('局域网 UDP 实时同步与双模 Store 编排', () => {
     expect(store.activeSession?.players.length).toBe(3);
     expect(updatedMetas.length).toBeGreaterThan(beforeHealCalls);
     expect(updatedMetas[updatedMetas.length - 1].players.length).toBe(3);
+  });
+
+  it('按手机品牌与浏览器 UA 生成精准的桌面快捷方式权限指引', () => {
+    const hwUa = 'Mozilla/5.0 (Linux; Android 12; HUAWEI ALN-AL00) AppleWebKit/537.36 EdgA/120.0.0.0 Mobile Safari/537.36';
+    expect(detectBrowserLabel(hwUa)).toBe('Edge 浏览器');
+    const hwGuide = getBrandShortcutGuide(hwUa);
+    expect(hwGuide.content).toContain('华为 / 荣耀手机');
+    expect(hwGuide.content).toContain('Edge 浏览器');
+
+    const miUa = 'Mozilla/5.0 (Linux; Android 14; Xiaomi 14) Chrome/124.0.0.0 Mobile Safari/537.36';
+    expect(getBrandShortcutGuide(miUa).content).toContain('小米 / 红米手机');
+
+    const wxUa = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) MicroMessenger/8.0.47';
+    expect(getBrandShortcutGuide(wxUa, true).content).toContain('在默认浏览器打开');
   });
 });

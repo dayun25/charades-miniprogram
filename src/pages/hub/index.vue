@@ -238,6 +238,7 @@ import {
   isStandalonePWA,
   lockScreenOrientation
 } from '@/shared/utils/platform';
+import { getBrandShortcutGuide } from '@/shared/utils/pwaGuide';
 import { readStorage } from '@/shared/utils/storage';
 import {
   getActiveCloudProviderLabel,
@@ -433,6 +434,9 @@ function onOpenDownloadPage() {
 }
 
 async function onTriggerPwaInstall() {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const guide = getBrandShortcutGuide(ua, isIosWeb.value);
+
   const promptEvent = getGlobalInstallPrompt();
   if (promptEvent) {
     try {
@@ -442,9 +446,8 @@ async function onTriggerPwaInstall() {
       canPromptInstall.value = false;
       if (choice.outcome === 'accepted') {
         uni.showModal({
-          title: '已发送添加到桌面请求',
-          content:
-            '若几秒后手机桌面没有出现「百宝箱」图标，通常是国产手机默认拦截了浏览器的快捷方式权限：\n1. 先查看桌面最后一页或「应用抽屉」；\n2. 在手机设置 → 应用权限中，给当前浏览器开启「创建桌面快捷方式」权限后再试。',
+          title: '已提交创建桌面图标',
+          content: `如果几秒后桌面仍未出现「百宝箱」图标：\n\n${guide.content}`,
           showCancel: false,
           confirmText: '知道了'
         });
@@ -455,17 +458,9 @@ async function onTriggerPwaInstall() {
     }
   }
 
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  const isWechatWeb = /MicroMessenger/i.test(ua);
-  const tip = isWechatWeb
-    ? '微信内置浏览器暂不支持网页直接建桌面图标。请点右上角「···」→「在默认浏览器打开」，再用浏览器菜单「添加到主屏幕」即可。'
-    : isIosWeb.value
-      ? 'iOS 浏览器不支持网页自动弹窗建图标。请点底部中间的「分享（↑）」按钮，选择「添加到主屏幕」即可创建全屏桌面快捷方式。'
-      : '如果刚才已点过安装但桌面没出现图标，请先在手机「设置 → 应用权限」里给当前浏览器开启「创建桌面快捷方式」权限（并检查桌面最后一页 / 应用抽屉），或点浏览器菜单「添加到主屏幕」。';
-
   uni.showModal({
-    title: '添加到桌面快捷方式',
-    content: tip,
+    title: guide.title,
+    content: guide.content,
     showCancel: false,
     confirmText: '知道了'
   });
